@@ -54,6 +54,8 @@ export type LayerPreviewManifest = {
   modifiedTime: string;
   layers: { id: string; name: string }[];
   pages: number[];
+  /** Words on each page (index 0 = page 1) for the page ↔ SKU name check. */
+  pageTexts?: string[];
 };
 
 export type RespondLayerPreview = {

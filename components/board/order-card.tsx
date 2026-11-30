@@ -1186,6 +1186,15 @@ export function OrderCard({
   // badge (a "Waiting"/pending notification badge used to suppress this, which
   // hid the proof status the team relies on).
   const proofReady = awaitingCustomerApproval && proofBuilt;
+  // Proof page ↔ SKU name check (BZ-569): flag before the job reaches production.
+  const proofPageCheck = (() => {
+    const c = (order.specs as Record<string, unknown> | null)?.proof_page_check as
+      | { status?: string; notes?: string[] }
+      | undefined;
+    if (!c || (c.status !== "mismatch" && c.status !== "reordered")) return null;
+    if (!isApprovalClockColumn({ kind: columnKind, name: columnName })) return null;
+    return c as { status: "mismatch" | "reordered"; notes?: string[] };
+  })();
   const dueStatus = dueDateStatus(order.due_date, {
     inDoneColumn: isLateExemptColumn(columnName),
     specs: order.specs,
@@ -1819,6 +1828,26 @@ export function OrderCard({
         ) : proofReady ? (
           <span className="flex min-w-0 flex-1 items-center justify-center gap-1 bg-emerald-100 px-1 py-1 font-medium text-emerald-700">
             <CardFooterFitText>Proof ready</CardFooterFitText>
+          </span>
+        ) : null}
+        {proofPageCheck ? (
+          <span
+            className={cn(
+              "flex min-w-0 flex-1 items-center justify-center gap-1 px-1 py-1 font-semibold",
+              proofPageCheck.status === "mismatch"
+                ? "bg-red-100 text-red-700"
+                : "bg-sky-100 text-sky-700"
+            )}
+            title={
+              (proofPageCheck.status === "mismatch"
+                ? "Proof pages and SKU names don't line up — check the page order before sending.\n"
+                : "Proof pages were matched to SKU names by the words on each page.\n") +
+              (proofPageCheck.notes ?? []).join("\n")
+            }
+          >
+            <CardFooterFitText>
+              {proofPageCheck.status === "mismatch" ? "Check page order" : "Pages matched to SKUs"}
+            </CardFooterFitText>
           </span>
         ) : null}
         {notificationBadge && orderTags.length === 0 ? (
