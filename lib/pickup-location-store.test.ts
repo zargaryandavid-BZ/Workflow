@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isPickupReadyColumn, pickupSpecsPatch, storedPickupFromSpecs } from "./pickup-location-store.ts";
+import { exportBoxes, isPickupReadyColumn, pickupSpecsPatch, storedPickupFromSpecs } from "./pickup-location-store.ts";
 
 describe("pickup location on the card", () => {
   it("reads the saved address + hours", () => {
@@ -23,5 +23,18 @@ describe("pickup location on the card", () => {
     assert.equal(isPickupReadyColumn("Not Picked Up"), true);
     assert.equal(isPickupReadyColumn("In Production"), false);
     assert.equal(isPickupReadyColumn("Shipped Customer"), false);
+  });
+});
+
+describe("boxes from the Ready to Ship popup", () => {
+  it("keeps size + weight per box, ignores junk", () => {
+    assert.deepEqual(
+      exportBoxes([{ width: 8, height: 8, length: 10, weight: 12.5, dimUnit: "in", weightUnit: "lbs" }, null, "x"]),
+      [{ length: 10, width: 8, height: 8, dim_unit: "in", weight: 12.5, weight_unit: "lbs" }]
+    );
+    assert.deepEqual(exportBoxes(null), []);
+    assert.deepEqual(exportBoxes([{}]), [
+      { length: null, width: null, height: null, dim_unit: null, weight: null, weight_unit: null },
+    ]);
   });
 });

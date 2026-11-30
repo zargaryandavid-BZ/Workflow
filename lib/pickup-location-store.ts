@@ -34,3 +34,36 @@ export function isPickupReadyColumn(name: string | null | undefined): boolean {
   if (typeof name !== "string") return false;
   return /ready\s*to\s*ship|pick\s*-?\s*ups?\b|not\s+picked\s+up/i.test(name);
 }
+
+export type ExportBox = {
+  length: number | null;
+  width: number | null;
+  height: number | null;
+  dim_unit: string | null;
+  weight: number | null;
+  weight_unit: string | null;
+};
+
+const num = (v: unknown): number | null => {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const unit = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** Pure: the boxes staff entered in the Ready to Ship popup (shipping_requests.boxes). */
+export function exportBoxes(raw: unknown): ExportBox[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((b) => b && typeof b === "object" && !Array.isArray(b))
+    .map((b) => {
+      const r = b as Record<string, unknown>;
+      return {
+        length: num(r.length),
+        width: num(r.width),
+        height: num(r.height),
+        dim_unit: unit(r.dimUnit ?? r.dim_unit),
+        weight: num(r.weight),
+        weight_unit: unit(r.weightUnit ?? r.weight_unit),
+      };
+    });
+}
