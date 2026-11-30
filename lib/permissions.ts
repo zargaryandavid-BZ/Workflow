@@ -1,3 +1,4 @@
+import { isPrepressColumnName } from "@/lib/prepress-queue";
 import type { BoardColumn, Role } from "./types";
 import { effectiveDropRoles, parseDropRoles } from "./columns";
 
@@ -53,6 +54,9 @@ export function canDragInColumn(role: Role, column: DropColumn): boolean {
  */
 export function canLeaveColumn(role: Role, column: DropColumn): boolean {
   if (role === "admin" || role === "account_manager") return true;
+  // Prepress releases jobs from Pulse (Start → Approve there), so his time is tracked — not by moving the card here
+  // (Hayk 2026-11-30). Pulse's release moves the card itself through the export API.
+  if (prepressMustReleaseFromPulse(role, column as { name?: string | null })) return false;
   if (canDropOut(role, column)) return true;
   const out = dropOutRoles(column);
   if (out != null && out.length === 0) return false;
@@ -222,3 +226,14 @@ export function orderPatchRequiresFormEdit(
   }
   return false;
 }
+
+/** A Prepress login may not move a card out of the Prepress column in Workflow — it is released from Pulse. */
+export function prepressMustReleaseFromPulse(
+  role: Role,
+  fromColumn: { name?: string | null } | null | undefined
+): boolean {
+  return role === "prepress" && isPrepressColumnName(fromColumn?.name ?? null);
+}
+
+export const PREPRESS_RELEASE_IN_PULSE_MESSAGE =
+  "Release this job from Pulse: open it in Pulse → Prepress, press Start, then Approve. It moves here by itself.";

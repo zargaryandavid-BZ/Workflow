@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { materializeDueOnProductionMove } from "@/lib/due-date-on-move.server";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
+import { prepressMustReleaseFromPulse, PREPRESS_RELEASE_IN_PULSE_MESSAGE } from "@/lib/permissions";
 import { logActivity } from "@/lib/automation";
 import { fireNotificationRules } from "@/lib/fire-notification-rules";
 import { isInvoiceTriggerStage, notifyCrmOrderFulfilled } from "@/lib/net-terms-fulfill";
@@ -71,6 +72,19 @@ export async function POST(
   // No-op if already in the destination column.
   if (order.column_id === destColumnId) {
     return NextResponse.json({ ok: true, alreadyThere: true });
+  }
+
+  // Prepress releases from Pulse, not with a Workflow button (Hayk 2026-11-30).
+  if (ctx.role === "prepress" && order.column_id) {
+    const { data: fromCol } = await supabase
+      .from("board_columns")
+      .select("name")
+      .eq("id", order.column_id)
+      .eq("tenant_id", tenantId)
+      .maybeSingle();
+    if (prepressMustReleaseFromPulse(ctx.role, fromCol as { name?: string | null } | null)) {
+      return NextResponse.json({ error: PREPRESS_RELEASE_IN_PULSE_MESSAGE }, { status: 403 });
+    }
   }
 
   const { error: moveError } = await supabase
