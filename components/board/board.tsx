@@ -198,6 +198,12 @@ import {
   designerLoadColumnIds,
 } from "@/lib/designer-load";
 import { isShippedCustomerColumn } from "@/lib/shipped-customer-column";
+import { isPrepressColumnName } from "@/lib/prepress-queue";
+import { useActiveTimer } from "@/components/time/active-timer-context";
+import {
+  PrepressOpenChoice,
+  PrepressQuickCheckBar,
+} from "@/components/board/prepress-open-choice";
 import { isApprovalClockColumn } from "@/lib/waiting-approval-column";
 import {
   chipsToStampOnEnter,
@@ -912,7 +918,28 @@ export function Board({
     }
   }, [initialOrderId, orders, searchResults]);
 
+  // Prepress opens a card → Start working / Quick check (Hayk 2026-11-30). Prepress roles are asked on every card;
+  // admins only on cards in the Prepress column (so they can see what he sees) and can also "Just look".
+  const activeTimer = useActiveTimer();
+  const [prepressAsk, setPrepressAsk] = useState<{ orderId: string; tab?: "history" } | null>(null);
+  function prepressAskFor(orderId: string): boolean {
+    const prepressRole = role === "prepress" || role === "preprod_owner";
+    if (!prepressRole && role !== "admin") return false;
+    if (activeTimer.quickCheck?.orderId === orderId) return false;
+    const o = (searchResults ?? orders).find((x) => x.id === orderId);
+    const inPrepress = isPrepressColumnName(columnsById.get(o?.column_id ?? "")?.name ?? "");
+    if (!prepressRole && !inPrepress) return false;
+    const mine = activeTimer.forOrder(orderId, "prepress");
+    return !(mine && mine.running);
+  }
   function openOrderDetail(orderId: string, tab?: "history") {
+    if (prepressAskFor(orderId)) {
+      setPrepressAsk({ orderId, tab });
+      return;
+    }
+    openOrderDetailNow(orderId, tab);
+  }
+  function openOrderDetailNow(orderId: string, tab?: "history") {
     setHighlightedOrderId(null);
     setDetailInitialTab(tab ?? "details");
     setDetailId(orderId);
@@ -1243,6 +1270,10 @@ export function Board({
 
   function closeOrderDetail() {
     const closedId = detailId;
+    // Closing the card of a quick check puts him back on the job he was working on.
+    if (closedId && activeTimer.quickCheck?.orderId === closedId) {
+      void activeTimer.endQuickCheck({ resume: true });
+    }
     setDetailId(null);
     setDetailInitialTab("details");
     if (initialOrderId) {
@@ -4459,6 +4490,52 @@ export function Board({
             void fetchColumnOrders(createColumn, 0);
           }
           router.refresh();
+        }}
+      />
+
+      {prepressAsk
+        ? (() => {
+            const o = (searchResults ?? orders).find((x) => x.id === prepressAsk.orderId);
+            const inPrepress = isPrepressColumnName(columnsById.get(o?.column_id ?? "")?.name ?? "");
+            const runningEntry = (() => {
+              const all = (searchResults ?? orders).map((x) => ({ x, t: activeTimer.forOrder(x.id, "prepress") }));
+              return all.find((r) => r.t?.running && r.x.id !== prepressAsk.orderId) ?? null;
+            })();
+            const ask = prepressAsk;
+            const close = () => setPrepressAsk(null);
+            return (
+              <PrepressOpenChoice
+                orderTitle={o?.title ?? "This job"}
+                canStart={inPrepress}
+                canJustLook={role === "admin"}
+                runningTitle={runningEntry?.x.title ?? null}
+                onStart={() => {
+                  close();
+                  void activeTimer.start(ask.orderId, "prepress").catch((e) => alert(e instanceof Error ? e.message : String(e)));
+                  openOrderDetailNow(ask.orderId, ask.tab);
+                }}
+                onQuick={() => {
+                  close();
+                  void activeTimer.startQuickCheck(ask.orderId, o?.title ?? null).catch((e) => alert(e instanceof Error ? e.message : String(e)));
+                  openOrderDetailNow(ask.orderId, ask.tab);
+                }}
+                onLook={() => {
+                  close();
+                  openOrderDetailNow(ask.orderId, ask.tab);
+                }}
+                onCancel={close}
+              />
+            );
+          })()
+        : null}
+      <PrepressQuickCheckBar
+        onStartWork={(orderId) => {
+          const o = (searchResults ?? orders).find((x) => x.id === orderId);
+          if (!isPrepressColumnName(columnsById.get(o?.column_id ?? "")?.name ?? "")) {
+            alert("Only a job in the Prepress column can be started — this one stays a quick check.");
+            return;
+          }
+          void activeTimer.start(orderId, "prepress");
         }}
       />
 
