@@ -7,7 +7,12 @@ import {
 import { formatShortOrderNumber } from "@/lib/order-number-tokens";
 import type { Role } from "@/lib/types";
 
-export type UserNotificationType = "designer_note" | "order_hold" | "note_mention";
+export type UserNotificationType =
+  | "designer_note"
+  | "order_hold"
+  | "note_mention"
+  | "designer_assigned"
+  | "approval_response";
 
 export type UserNotification = {
   id: string;
@@ -23,6 +28,10 @@ export type UserNotification = {
   created_at: string;
   /** Recipient display name — filled for admin team inbox. */
   recipient_name?: string | null;
+  /** Job info for the notification center (filled by GET). */
+  order_title?: string | null;
+  customer_name?: string | null;
+  thumb_url?: string | null;
 };
 
 type NotifyClient = {
@@ -274,5 +283,75 @@ export async function notifyHoldWatchers(params: {
   const { error } = await params.client.from("user_notifications").insert(rows);
   if (error) {
     console.error("[user-notifications] hold watch insert failed:", error.message);
+  }
+}
+
+/**
+ * Notification center (Hayk 2026-11-29): tell a designer when a job is
+ * assigned to them (by a teammate — not when they pick it up themselves).
+ * Additive, best-effort: never blocks the save.
+ */
+export async function notifyDesignerAssigned(params: {
+  client: NotifyClient;
+  tenantId: string;
+  orderId: string;
+  orderTitle: string;
+  designerId: string;
+  actorId: string | null;
+  actorName: string | null;
+}): Promise<void> {
+  if (!params.designerId || params.designerId === params.actorId) return;
+  const short = formatShortOrderNumber(params.orderTitle) || params.orderTitle;
+  const { error } = await params.client.from("user_notifications").insert({
+    tenant_id: params.tenantId,
+    user_id: params.designerId,
+    type: "designer_assigned",
+    title: `${short} was assigned to you`,
+    body: params.actorName ? `${params.actorName} assigned this job to you.` : null,
+    order_id: params.orderId,
+    actor_id: params.actorId,
+    actor_name: params.actorName,
+  });
+  if (error) {
+    console.error("[user-notifications] assigned insert failed:", error.message);
+  }
+}
+
+/**
+ * Customer approved / rejected the proof → tell the card's designer and owner.
+ */
+export async function notifyApprovalDecision(params: {
+  client: NotifyClient;
+  tenantId: string;
+  orderId: string;
+  orderTitle: string;
+  designerId: string | null;
+  ownerId: string | null;
+  decision: "approved" | "rejected";
+  note?: string | null;
+}): Promise<void> {
+  const recipients = [
+    ...new Set([params.designerId, params.ownerId].filter((x): x is string => Boolean(x))),
+  ];
+  if (recipients.length === 0) return;
+  const short = formatShortOrderNumber(params.orderTitle) || params.orderTitle;
+  const approved = params.decision === "approved";
+  const title = approved
+    ? `Customer approved the proof for ${short}`
+    : `Customer asked for changes on ${short}`;
+  const note = params.note?.trim() ? trimSnippet(params.note.trim(), 160) : null;
+  const rows = recipients.map((user_id) => ({
+    tenant_id: params.tenantId,
+    user_id,
+    type: "approval_response",
+    title,
+    body: note ? `"${note}"` : approved ? "Ready to move into production." : null,
+    order_id: params.orderId,
+    actor_id: null,
+    actor_name: "Customer",
+  }));
+  const { error } = await params.client.from("user_notifications").insert(rows);
+  if (error) {
+    console.error("[user-notifications] approval insert failed:", error.message);
   }
 }
