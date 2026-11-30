@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { materializeDueOnProductionMove } from "@/lib/due-date-on-move.server";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
+import { prepressReleaseBlocked } from "@/lib/prepress-release-guard.server";
 import { logActivity } from "@/lib/automation";
 import { fireNotificationRules } from "@/lib/fire-notification-rules";
 import { isInvoiceTriggerStage, notifyCrmOrderFulfilled } from "@/lib/net-terms-fulfill";
@@ -71,6 +72,20 @@ export async function POST(
   // No-op if already in the destination column.
   if (order.column_id === destColumnId) {
     return NextResponse.json({ ok: true, alreadyThere: true });
+  }
+
+  // Prepress has to time his work before a job leaves Prepress (Hayk 2026-11-30).
+  if (ctx.role === "prepress" && order.column_id) {
+    const { data: fromCol } = await supabase
+      .from("board_columns")
+      .select("name")
+      .eq("id", order.column_id)
+      .eq("tenant_id", tenantId)
+      .maybeSingle();
+    const blocked = await prepressReleaseBlocked(supabase, {
+      role: ctx.role, tenantId, orderId, fromColumnName: (fromCol as { name?: string | null } | null)?.name,
+    });
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 403 });
   }
 
   const { error: moveError } = await supabase

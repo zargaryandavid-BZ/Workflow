@@ -1,3 +1,4 @@
+import { isPrepressColumnName } from "@/lib/prepress-queue";
 import type { BoardColumn, Role } from "./types";
 import { effectiveDropRoles, parseDropRoles } from "./columns";
 
@@ -222,3 +223,14 @@ export function orderPatchRequiresFormEdit(
   }
   return false;
 }
+
+/** A Prepress login may not move a card out of the Prepress column in Workflow — it is released from Pulse. */
+export function prepressMustReleaseFromPulse(
+  role: Role,
+  fromColumn: { name?: string | null } | null | undefined
+): boolean {
+  return role === "prepress" && isPrepressColumnName(fromColumn?.name ?? null);
+}
+
+export const PREPRESS_RELEASE_IN_PULSE_MESSAGE =
+  "Press Start Prepress on this job first — a job can't leave Prepress without its Prepress time. (Jobs approved in Pulse move here by themselves.)";
