@@ -21,7 +21,7 @@ import {
   maybeStopWorkTimersOnColumnEnter,
 } from "@/lib/stop-order-timers";
 import { isHoldColumn } from "@/lib/hold-column";
-import { notifyHoldWatchers } from "@/lib/user-notifications";
+import { notifyApprovalDecision, notifyHoldWatchers } from "@/lib/user-notifications";
 import { resolveShippingChoiceColumnId } from "@/lib/shipping-opt-column";
 import type { CustomerReferenceFile } from "@/lib/customer-references";
 import {
@@ -501,6 +501,29 @@ export async function onApprovalResult(
         : {}),
     },
   });
+
+  // Notification center: tell the designer + owner the customer answered.
+  if ((params.result === "approved" || params.result === "rejected") && order) {
+    try {
+      const o = order as Order;
+      const specs = (o.specs ?? {}) as Record<string, unknown>;
+      await notifyApprovalDecision({
+        client,
+        tenantId: params.tenantId,
+        orderId: params.orderId,
+        orderTitle: String(o.title ?? "order"),
+        designerId: typeof specs.designer_id === "string" ? specs.designer_id : null,
+        ownerId: o.created_by ?? null,
+        decision: params.result,
+        note: params.note ?? null,
+      });
+    } catch (err) {
+      console.error(
+        "[approval] notification failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
 
   // Tell the Bazaar broker portal the outcome (and where the card now is) so it
   // shows Approved / Rejected instead of a perpetual "approve proof" prompt.

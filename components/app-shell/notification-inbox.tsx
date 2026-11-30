@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell } from "lucide-react";
+import {
+  AtSign,
+  Bell,
+  CheckCheck,
+  CircleCheck,
+  MessageSquareText,
+  PauseCircle,
+  UserPlus,
+  type LucideIcon,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   dedupedFetchRetryingStale404,
@@ -11,6 +20,58 @@ import {
 import { cn } from "@/lib/utils";
 import type { UserNotification } from "@/lib/user-notifications";
 import type { Role } from "@/lib/types";
+
+
+type TypeFilterKey = "all" | "mention" | "assigned" | "approval" | "hold" | "note" | "other";
+
+function typeKeyOf(type: string): Exclude<TypeFilterKey, "all"> {
+  switch (type) {
+    case "note_mention":
+      return "mention";
+    case "designer_assigned":
+      return "assigned";
+    case "approval_response":
+      return "approval";
+    case "order_hold":
+      return "hold";
+    case "designer_note":
+      return "note";
+    default:
+      return "other";
+  }
+}
+
+const TYPE_META: Record<Exclude<TypeFilterKey, "all">, { label: string; icon: LucideIcon; tint: string }> = {
+  mention: { label: "Mention", icon: AtSign, tint: "bg-violet-100 text-violet-700" },
+  assigned: { label: "Assigned to you", icon: UserPlus, tint: "bg-sky-100 text-sky-700" },
+  approval: { label: "Proof answer", icon: CircleCheck, tint: "bg-emerald-100 text-emerald-700" },
+  hold: { label: "On hold / Missing info", icon: PauseCircle, tint: "bg-amber-100 text-amber-700" },
+  note: { label: "Designer note", icon: MessageSquareText, tint: "bg-slate-200 text-slate-700" },
+  other: { label: "Update", icon: Bell, tint: "bg-slate-200 text-slate-700" },
+};
+
+const TYPE_FILTERS: { key: TypeFilterKey; label: string }[] = [
+  { key: "all", label: "All types" },
+  { key: "mention", label: "Mentions" },
+  { key: "assigned", label: "Assigned" },
+  { key: "approval", label: "Proof answers" },
+  { key: "hold", label: "On hold" },
+  { key: "note", label: "Designer notes" },
+];
+
+function timeAgo(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `${d}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 function formatStamp(iso: string): { time: string; date: string } {
   const d = new Date(iso);
@@ -164,6 +225,49 @@ export function NotificationInbox({
     }
   }
 
+  const [tab, setTab] = useState<"unread" | "all">("unread");
+  const [typeFilter, setTypeFilter] = useState<TypeFilterKey>("all");
+  const [scope, setScope] = useState<"mine" | "team">("mine");
+
+  const visible = useMemo(() => {
+    return items.filter((n) => {
+      if (scope === "mine" && !isMine(n)) return false;
+      if (tab === "unread" && (n.read_at || !isMine(n))) return false;
+      if (typeFilter !== "all" && typeKeyOf(n.type) !== typeFilter) return false;
+      return true;
+    });
+  }, [items, scope, tab, typeFilter, isMine]);
+
+  const groups = useMemo(() => {
+    const today: UserNotification[] = [];
+    const yesterday: UserNotification[] = [];
+    const earlier: UserNotification[] = [];
+    const now = new Date();
+    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startYesterday = startToday - 86_400_000;
+    for (const n of visible) {
+      const t = new Date(n.created_at).getTime();
+      if (t >= startToday) today.push(n);
+      else if (t >= startYesterday) yesterday.push(n);
+      else earlier.push(n);
+    }
+    return [
+      { label: "Today", rows: today },
+      { label: "Yesterday", rows: yesterday },
+      { label: "Earlier", rows: earlier },
+    ].filter((g) => g.rows.length > 0);
+  }, [visible]);
+
+  const typeCounts = useMemo(() => {
+    const out: Partial<Record<TypeFilterKey, number>> = {};
+    for (const n of items) {
+      if (!isMine(n) || n.read_at) continue;
+      const k = typeKeyOf(n.type);
+      out[k] = (out[k] ?? 0) + 1;
+    }
+    return out;
+  }, [items, isMine]);
+
   return (
     <div className="relative">
       <button
@@ -190,15 +294,15 @@ export function NotificationInbox({
             )}
           />
           {unreadCount > 0 ? (
-            <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />
+            <span className="absolute -right-2 -top-2 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[10px] font-bold leading-4 text-white ring-2 ring-white">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
           ) : null}
         </span>
         {preview && previewStamp ? (
           <span className="min-w-0">
             <span className="block truncate text-[11px] leading-tight text-slate-500">
-              {previewStamp.time}
-              <span className="mx-1 text-slate-300">·</span>
-              {previewStamp.date}
+              {timeAgo(preview.created_at)}
             </span>
             <span className="block truncate text-xs font-medium text-slate-700">
               {preview.title}
@@ -210,91 +314,187 @@ export function NotificationInbox({
       </button>
       {open ? (
         <>
+          <div className="fixed inset-0 z-[60]" onClick={() => setOpen(false)} />
           <div
-            className="fixed inset-0 z-[60]"
-            onClick={() => setOpen(false)}
-          />
-          <div className="absolute right-0 top-full z-[70] mt-1 w-80 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
-            <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                {isAdmin ? "All notifications" : "Notifications"}
-              </p>
-              {unreadCount > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => void markAllRead()}
-                  className="text-xs font-medium text-[var(--primary)] hover:underline"
-                >
-                  Mark all read
-                </button>
-              ) : null}
-            </div>
-            {items.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-slate-500">
-                {isAdmin
-                  ? "No notifications in this workspace yet."
-                  : "You have no notifications yet."}
-              </p>
-            ) : (
-              <ul className="max-h-80 overflow-y-auto py-1">
-                {items.map((n) => {
-                  const stamp = formatStamp(n.created_at);
-                  return (
-                    <li
-                      key={n.id}
-                      className={cn(
-                        "group relative",
-                        !n.read_at && isMine(n) ? "bg-amber-50/70" : ""
-                      )}
-                    >
-                      {isMine(n) ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void (n.read_at ? markUnread(n.id) : markRead(n.id))
-                          }
-                          className="absolute right-2 top-2 z-10 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-500 opacity-70 hover:bg-white hover:text-slate-800 hover:opacity-100 group-hover:opacity-100"
-                          title={n.read_at ? "Mark as unread" : "Mark as read"}
-                        >
-                          {n.read_at ? "Mark unread" : "Mark read"}
-                        </button>
-                      ) : null}
+            className="absolute right-0 top-full z-[70] mt-1 flex max-h-[80vh] w-[min(420px,calc(100vw-16px))] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+            role="dialog"
+            aria-label="Notifications"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 pb-2 pt-3">
+              <p className="text-base font-semibold text-slate-900">Notifications</p>
+              <div className="flex items-center gap-3">
+                {isAdmin ? (
+                  <div className="flex rounded-md border border-slate-200 p-0.5 text-[11px] font-medium">
+                    {(["mine", "team"] as const).map((k) => (
                       <button
+                        key={k}
                         type="button"
-                        onClick={() => openItem(n)}
-                        className="flex w-full flex-col gap-0.5 px-3 py-2 pr-20 text-left hover:bg-slate-50/80"
+                        onClick={() => setScope(k)}
+                        className={cn(
+                          "rounded px-2 py-0.5",
+                          scope === k ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+                        )}
                       >
-                        <span className="text-[11px] text-slate-500">
-                          {stamp.time}
-                          <span className="mx-1 text-slate-300">·</span>
-                          {stamp.date}
-                          {n.actor_name ? (
-                            <>
-                              <span className="mx-1 text-slate-300">·</span>
-                              {n.actor_name}
-                            </>
-                          ) : null}
-                          {isAdmin && n.recipient_name ? (
-                            <>
-                              <span className="mx-1 text-slate-300">·</span>
-                              For {n.recipient_name}
-                            </>
-                          ) : null}
-                        </span>
-                        <span className="text-sm font-medium text-slate-800">
-                          {n.title}
-                        </span>
-                        {n.body ? (
-                          <span className="line-clamp-2 text-xs text-slate-500">
-                            {n.body}
-                          </span>
-                        ) : null}
+                        {k === "mine" ? "Mine" : "Team"}
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+                    ))}
+                  </div>
+                ) : null}
+                {unreadCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => void markAllRead()}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" />
+                    Mark all read
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex items-center gap-4 border-b border-slate-100 px-4 text-sm">
+              {(["unread", "all"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTab(k)}
+                  className={cn(
+                    "-mb-px border-b-2 py-2 font-medium",
+                    tab === k
+                      ? "border-[var(--primary)] text-slate-900"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
+                  )}
+                >
+                  {k === "unread" ? "Unread" : "All"}
+                  {k === "unread" && unreadCount > 0 ? (
+                    <span className="ml-1.5 rounded-full bg-red-100 px-1.5 text-[11px] font-semibold text-red-700">
+                      {unreadCount}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5 border-b border-slate-100 px-4 py-2">
+              {TYPE_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setTypeFilter(f.key)}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                    typeFilter === f.key
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  )}
+                >
+                  {f.label}
+                  {f.key !== "all" && typeCounts[f.key] ? (
+                    <span className={cn("rounded-full px-1", typeFilter === f.key ? "bg-white/20" : "bg-red-100 text-red-700")}>
+                      {typeCounts[f.key]}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {groups.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+                  <CheckCheck className="h-8 w-8 text-emerald-400" />
+                  <p className="text-sm font-medium text-slate-700">
+                    {tab === "unread" ? "You're all caught up" : "No notifications yet"}
+                  </p>
+                  {tab === "unread" ? (
+                    <button
+                      type="button"
+                      onClick={() => setTab("all")}
+                      className="text-xs font-medium text-[var(--primary)] hover:underline"
+                    >
+                      See all notifications
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                groups.map((g) => (
+                  <section key={g.label}>
+                    <p className="sticky top-0 z-[1] bg-slate-50/95 px-4 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 backdrop-blur">
+                      {g.label}
+                    </p>
+                    <ul>
+                      {g.rows.map((n) => {
+                        const unread = !n.read_at && isMine(n);
+                        const meta = TYPE_META[typeKeyOf(n.type)];
+                        const Icon = meta.icon;
+                        return (
+                          <li
+                            key={n.id}
+                            className={cn(
+                              "group relative border-b border-slate-50",
+                              unread ? "bg-sky-50/60" : ""
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openItem(n)}
+                              className="flex w-full gap-3 px-4 py-2.5 pr-24 text-left hover:bg-slate-50"
+                            >
+                              <span className="relative mt-0.5 h-11 w-11 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-100">
+                                {n.thumb_url ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={n.thumb_url} alt="" className="h-full w-full object-cover" loading="lazy" />
+                                ) : (
+                                  <span className={cn("flex h-full w-full items-center justify-center", meta.tint)}>
+                                    <Icon className="h-5 w-5" />
+                                  </span>
+                                )}
+                                {n.thumb_url ? (
+                                  <span className={cn("absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full ring-2 ring-white", meta.tint)}>
+                                    <Icon className="h-2.5 w-2.5" />
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className={cn("block text-sm leading-snug", unread ? "font-semibold text-slate-900" : "text-slate-700")}>
+                                  {n.title}
+                                </span>
+                                {n.body ? (
+                                  <span className="mt-0.5 line-clamp-2 block text-xs text-slate-500">{n.body}</span>
+                                ) : null}
+                                <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-400">
+                                  <span className="font-medium text-slate-500">{meta.label}</span>
+                                  {n.actor_name ? <><span>·</span><span>{n.actor_name}</span></> : null}
+                                  <span>·</span>
+                                  <span title={new Date(n.created_at).toLocaleString()}>{timeAgo(n.created_at)}</span>
+                                  {n.order_title ? (
+                                    <span className="rounded bg-slate-100 px-1 font-mono text-[10px] text-slate-600">{n.order_title}</span>
+                                  ) : null}
+                                  {n.customer_name ? <span className="truncate">{n.customer_name}</span> : null}
+                                  {isAdmin && !isMine(n) && n.recipient_name ? (
+                                    <span className="text-slate-500">· For {n.recipient_name}</span>
+                                  ) : null}
+                                </span>
+                              </span>
+                              {unread ? (
+                                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-sky-500" aria-label="Unread" />
+                              ) : null}
+                            </button>
+                            {isMine(n) ? (
+                              <button
+                                type="button"
+                                onClick={() => void (n.read_at ? markUnread(n.id) : markRead(n.id))}
+                                className="absolute right-3 top-2 z-10 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 opacity-0 shadow-sm hover:text-slate-900 group-hover:opacity-100 focus:opacity-100"
+                                title={n.read_at ? "Mark as unread" : "Mark as read"}
+                              >
+                                {n.read_at ? "Mark unread" : "Mark read"}
+                              </button>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ))
+              )}
+            </div>
           </div>
         </>
       ) : null}

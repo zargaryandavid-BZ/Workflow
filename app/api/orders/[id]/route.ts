@@ -57,7 +57,11 @@ import type {
   ShippingRequest,
   Tag,
 } from "@/lib/types";
-import { notifyDesignerOfSalesNote, notifyMentionedInNotes } from "@/lib/user-notifications";
+import {
+  notifyDesignerAssigned,
+  notifyDesignerOfSalesNote,
+  notifyMentionedInNotes,
+} from "@/lib/user-notifications";
 
 const ORDER_QTY_NAME_SET = new Set(
   ORDER_QTY_FIELD_ALIASES.map((n) => n.toLowerCase())
@@ -866,6 +870,28 @@ export async function PATCH(
       .eq("tenant_id", tenantId);
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+  }
+
+  // Notification center: tell the new designer a job was assigned to them.
+  {
+    const nextDesigner =
+      updates.specs && typeof updates.specs === "object"
+        ? ((updates.specs as Record<string, unknown>).designer_id as string | null | undefined)
+        : undefined;
+    const prevDesigner = (existingSpecs.designer_id as string | null | undefined) ?? null;
+    if (typeof nextDesigner === "string" && nextDesigner && nextDesigner !== prevDesigner) {
+      void notifyDesignerAssigned({
+        client: supabase,
+        tenantId,
+        orderId: id,
+        orderTitle: String(
+          (updates.title as string | undefined) ?? existingOrder.title ?? "order"
+        ),
+        designerId: nextDesigner,
+        actorId: ctx.userId,
+        actorName: ctx.fullName?.trim() || ctx.email || null,
+      }).catch((err) => console.error("[user-notifications]", err));
     }
   }
 
