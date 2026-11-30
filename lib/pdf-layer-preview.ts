@@ -252,3 +252,46 @@ export async function rasterizePdfLayerPreviews(
 
   return { layers, pages: out };
 }
+
+/**
+ * Words printed on each PDF page (for the proof page ↔ SKU name check).
+ * Text turned into outlines has no words → empty string. Never throws.
+ */
+export async function pdfPageTexts(
+  input: Buffer,
+  pageCount: number
+): Promise<string[]> {
+  try {
+    installPdfJsMapPolyfills();
+    const { DOMMatrix, ImageData, Path2D } = await import("@napi-rs/canvas");
+    const g = globalThis as Record<string, unknown>;
+    g.DOMMatrix ??= DOMMatrix;
+    g.ImageData ??= ImageData;
+    g.Path2D ??= Path2D;
+    await initPdfjsNode();
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdf = await getDocument(
+      pdfjsNodeGetDocumentOptions(Uint8Array.from(input))
+    ).promise;
+    const out: string[] = [];
+    const n = Math.min(pageCount, pdf.numPages, 60);
+    for (let i = 1; i <= n; i++) {
+      try {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        out.push(
+          (content.items as { str?: string }[])
+            .map((it) => it.str ?? "")
+            .join(" ")
+            .slice(0, 20_000)
+        );
+      } catch {
+        out.push("");
+      }
+    }
+    await pdf.cleanup().catch(() => undefined);
+    return out;
+  } catch {
+    return [];
+  }
+}

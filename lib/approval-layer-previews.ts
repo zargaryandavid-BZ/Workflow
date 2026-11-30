@@ -14,7 +14,7 @@ import { normalizeSkus } from "@/lib/skus";
 import { fetchRespondArtworkPack } from "@/lib/respond-final-pdf";
 import { pdfPageCount } from "@/lib/append-pdf";
 import { skusForRespond } from "@/lib/respond-order";
-import { rasterizePdfLayerPreviews } from "@/lib/pdf-layer-preview";
+import { pdfPageTexts, rasterizePdfLayerPreviews } from "@/lib/pdf-layer-preview";
 import { isWaitingApprovalColumn } from "@/lib/waiting-approval-column";
 import {
   layerPreviewManifestPath,
@@ -25,6 +25,11 @@ import {
   type LayerPreviewManifest,
   type RespondLayerPreview,
 } from "@/lib/approval-layer-preview-paths";
+import {
+  matchSkusToPages,
+  skusInPageOrder,
+  type ProofPageCheck,
+} from "@/lib/proof-page-sku-order";
 import { alignSkusToPdfPages, sharedPdfPagesForSkus } from "@/lib/shared-pdf-pages";
 import type { RespondFinalPdf } from "@/lib/respond-order";
 import {
@@ -476,6 +481,68 @@ function previewIndexFromPack(
 }
 
 /**
+ * Page ↔ SKU name check (Hayk 2026-11-30, BZ-569): returns the SKUs in PAGE
+ * order (page 1 first). When every SKU's name is printed on its own page the
+ * proof follows the pages; when only some clearly sit on another page, the
+ * order is kept and the card is flagged (specs.proof_page_check) so the
+ * designer checks it. Best-effort: any failure keeps page 1 = SKU 1.
+ */
+async function checkedSkuPageOrder<T extends { name: string }>(
+  admin: ReturnType<typeof createAdminClient>,
+  order: Pick<Order, "id" | "tenant_id" | "specs">,
+  alignedSkus: T[],
+  pageTexts: string[] | undefined
+): Promise<T[]> {
+  if (!pageTexts || pageTexts.length === 0) return alignedSkus;
+  try {
+    const check = matchSkusToPages(
+      alignedSkus.map((s) => s.name ?? ""),
+      pageTexts
+    );
+    await saveProofPageCheck(admin, order, check);
+    return skusInPageOrder(alignedSkus, check);
+  } catch (err) {
+    console.warn(
+      "[approval-layer-previews] page/SKU check failed:",
+      err instanceof Error ? err.message : err
+    );
+    return alignedSkus;
+  }
+}
+
+async function saveProofPageCheck(
+  admin: ReturnType<typeof createAdminClient>,
+  order: Pick<Order, "id" | "tenant_id" | "specs">,
+  check: ProofPageCheck
+): Promise<void> {
+  const { data } = await admin
+    .from("orders")
+    .select("specs")
+    .eq("id", order.id)
+    .eq("tenant_id", order.tenant_id)
+    .maybeSingle();
+  const specs = ((data?.specs ?? {}) as Record<string, unknown>);
+  const prev = specs.proof_page_check as ProofPageCheck | undefined;
+  const flag = check.status === "reordered" || check.status === "mismatch";
+  if (!flag && !prev) return; // nothing to show, nothing to clear
+  if (
+    prev &&
+    prev.status === check.status &&
+    JSON.stringify(prev.pageForSku) === JSON.stringify(check.pageForSku)
+  ) {
+    return;
+  }
+  const next = { ...specs };
+  if (flag) next.proof_page_check = { ...check, checkedAt: new Date().toISOString() };
+  else delete next.proof_page_check;
+  await admin
+    .from("orders")
+    .update({ specs: next })
+    .eq("id", order.id)
+    .eq("tenant_id", order.tenant_id);
+}
+
+/**
  * Build (or reuse) small per-layer proof images for the order's Final PDF.
  * Print PDF on Drive is unchanged. Failures are thrown to the caller.
  * Call this before email/SMS when entering Waiting Approval.
@@ -575,10 +642,10 @@ async function generateApprovalLayerPreviewsForOrderUncached(
       skusForRespond(specs),
       existing.pages.length
     );
-    const packBySku = sharedPdfPagesForSkus(aligned, {
-      id: fileId,
-      name: fileName,
-    });
+    const packBySku = sharedPdfPagesForSkus(
+      await checkedSkuPageOrder(admin, order, aligned, existing.pageTexts),
+      { id: fileId, name: fileName }
+    );
     const previews = packFromManifest(packBySku, existing, rev);
     await writeRespondPreviewIndex(
       admin,
@@ -613,10 +680,12 @@ async function generateApprovalLayerPreviewsForOrderUncached(
     skusForRespond(specs),
     pagesToRaster.length
   );
-  const packBySku = sharedPdfPagesForSkus(alignedSkus, {
-    id: fileId,
-    name: fileName,
-  });
+  // Read the words on each page and match them to SKU names (BZ-569).
+  const pageTexts = await pdfPageTexts(downloaded.buffer, pagesToRaster.length);
+  const packBySku = sharedPdfPagesForSkus(
+    await checkedSkuPageOrder(admin, order, alignedSkus, pageTexts),
+    { id: fileId, name: fileName }
+  );
 
   const raster = await rasterizePdfLayerPreviews(
     downloaded.buffer,
@@ -654,6 +723,7 @@ async function generateApprovalLayerPreviewsForOrderUncached(
     modifiedTime: rev,
     layers: raster.layers,
     pages: pageNums,
+    ...(pageTexts.length > 0 ? { pageTexts } : {}),
   };
   await uploadBytes(
     admin,
