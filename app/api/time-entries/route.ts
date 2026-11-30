@@ -223,10 +223,7 @@ export async function POST(request: Request) {
     activity_type?: string;
     timer_kind?: TimerKind;
     notes?: string;
-    /** Prepress "quick check": someone asked about a job — allowed on any column, logged as "Quick check". */
-    quick_check?: boolean;
   };
-  const quickCheck = body.quick_check === true;
 
   const orderId =
     (typeof body.order_id === "string" && body.order_id.trim()) ||
@@ -262,9 +259,8 @@ export async function POST(request: Request) {
         ? body.activity_type
         : "Design";
 
-  const notes = quickCheck
-    ? "Quick check"
-    : typeof body.notes === "string" && body.notes.trim()
+  const notes =
+    typeof body.notes === "string" && body.notes.trim()
       ? body.notes.trim()
       : null;
 
@@ -288,7 +284,7 @@ export async function POST(request: Request) {
     }
     orderTitle = (order as { title: string }).title;
     const columnId = (order as { column_id?: string }).column_id;
-    if (columnId && !(quickCheck && timerKind === "prepress")) {
+    if (columnId) {
       const { data: col } = await supabase
         .from("board_columns")
         .select("kind, name")

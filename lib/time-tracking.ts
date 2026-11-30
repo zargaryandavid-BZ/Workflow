@@ -37,7 +37,6 @@ export const PAUSE_REASONS = [
   { value: "waiting", label: "Waiting on an answer" },
   { value: "rejection", label: "Customer rejection came in" },
   { value: "other", label: "Other" },
-  { value: "quick_check", label: "Quick check on another job" },
 ] as const;
 
 export type PauseReason = (typeof PAUSE_REASONS)[number]["value"];
