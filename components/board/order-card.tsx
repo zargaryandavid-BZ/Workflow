@@ -32,6 +32,7 @@ import {
   Tag,
   Truck,
   User,
+  Factory,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
@@ -149,6 +150,17 @@ import { RollDirectionThumb } from "./roll-direction-select";
 import { isRollDirectionField } from "@/lib/roll-direction";
 import { isApplicationEnabled } from "@/lib/order-application";
 import { isRushOrder } from "@/lib/order-rush";
+import { usePulseStage } from "@/lib/use-pulse-stages";
+import type { PulseStageTone } from "@/lib/pulse-stage";
+
+const PULSE_TONE_CLASS: Record<PulseStageTone, string> = {
+  running: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  paused: "border-amber-200 bg-amber-50 text-amber-700",
+  waiting: "border-slate-200 bg-slate-50 text-slate-600",
+  hold: "border-red-200 bg-red-50 text-red-700",
+  done: "border-sky-200 bg-sky-50 text-sky-700",
+  prepress: "border-violet-200 bg-violet-50 text-violet-700",
+};
 import { isCancelledOrderSpecs } from "@/lib/order-cancelled";
 import type { TimeChip } from "@/lib/time-chips";
 import { formatDesignerLoadSuffix } from "@/lib/designer-load";
@@ -1186,6 +1198,8 @@ export function OrderCard({
   // badge (a "Waiting"/pending notification badge used to suppress this, which
   // hid the proof status the team relies on).
   const proofReady = awaitingCustomerApproval && proofBuilt;
+  // Where the job is in Pulse (Hayk 2026-11-30) — keyed by card title.
+  const pulseStage = usePulseStage(order.title);
   // Proof page ↔ SKU name check (BZ-569): flag before the job reaches production.
   const proofPageCheck = (() => {
     const c = (order.specs as Record<string, unknown> | null)?.proof_page_check as
@@ -1802,6 +1816,21 @@ export function OrderCard({
 
       {/* Divider — full card width */}
       <div className="mt-2.5 border-t border-slate-100" />
+
+      {pulseStage ? (
+        <div className="mt-2 flex">
+          <span
+            className={cn(
+              "inline-flex max-w-full items-center gap-1 truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+              PULSE_TONE_CLASS[pulseStage.tone]
+            )}
+            title="Where this job is in Pulse right now"
+          >
+            <Factory className="h-3 w-3 shrink-0" aria-hidden />
+            <span className="truncate">Pulse: {pulseStage.label}</span>
+          </span>
+        </div>
+      ) : null}
 
       {/* Dates + priority — configurable time chips */}
       <OrderCardTimeChips
