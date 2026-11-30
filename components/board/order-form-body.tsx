@@ -82,7 +82,7 @@ import { isRollDirectionField } from "@/lib/roll-direction";
 import { formatPhoneDisplay } from "@/lib/sms-phone";
 import { RollDirectionSelect } from "./roll-direction-select";
 import { NoteHistoryList, type NoteFlagControls } from "./note-history-list";
-import { noteEntriesWithIds } from "@/lib/note-history";
+import { isAutomaticNote, noteEntriesWithIds } from "@/lib/note-history";
 import {
   EMPTY_NOTE_FLAGS,
   visibleNoteEntries,
@@ -675,6 +675,10 @@ export function OrderFormBody({
     );
   };
   const visibleInternalNotes = visibleNotes(noteHistory, "internal");
+  // Automatic "Placed by …" notes fold away (click to show) — Hayk 2026-11-29.
+  const humanInternalNotes = visibleInternalNotes.filter((e) => !isAutomaticNote(e));
+  const autoInternalNotes = visibleInternalNotes.filter((e) => isAutomaticNote(e));
+  const [showAutoNotes, setShowAutoNotes] = useState(false);
   const visibleProductionNotes = visibleNotes(productionNoteHistory, "production");
   const visibleDesignerNotes = visibleNotes(designerNoteHistory, "designer");
   const [artworkCopied, setArtworkCopied] = useState(false);
@@ -1905,15 +1909,41 @@ export function OrderFormBody({
             </span>
           </div>
 
-          {visibleInternalNotes.length > 0 ? (
+          {humanInternalNotes.length > 0 ? (
             <NoteHistoryList
-              entries={visibleInternalNotes}
+              entries={humanInternalNotes}
               thread="internal"
               controls={noteFlagControls}
               hrClassName="border-amber-200/80"
               metaClassName="text-amber-800/70"
               textClassName="break-all text-amber-950"
             />
+          ) : null}
+
+          {autoInternalNotes.length > 0 ? (
+            <div className="min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowAutoNotes((v) => !v)}
+                className="text-[11px] font-medium text-amber-800/70 hover:text-amber-900 hover:underline"
+                aria-expanded={showAutoNotes}
+              >
+                {showAutoNotes ? "Hide" : "Show"} {autoInternalNotes.length} automatic
+                {autoInternalNotes.length === 1 ? " note" : " notes"} (who placed the order)
+              </button>
+              {showAutoNotes ? (
+                <div className="mt-1.5 opacity-80">
+                  <NoteHistoryList
+                    entries={autoInternalNotes}
+                    thread="internal"
+                    controls={noteFlagControls}
+                    hrClassName="border-amber-200/80"
+                    metaClassName="text-amber-800/70"
+                    textClassName="break-all text-amber-950"
+                  />
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
           {!readOnly ? (

@@ -263,3 +263,14 @@ export function guardNoteHistoryPatch(
     merged: true,
   };
 }
+
+/**
+ * Automatic notes the system writes on every order (e.g. the portal's
+ * "Placed by: Tyler (tyler@…)"). Hayk 2026-11-29: keep them, but fold them
+ * away on the card so they don't crowd the real notes — click to expand.
+ */
+export function isAutomaticNote(entry: { author?: string | null; text?: string | null }): boolean {
+  const author = String(entry.author ?? "").trim();
+  const text = String(entry.text ?? "").trim();
+  return author === "CRM" && /^Placed by:/i.test(text);
+}
