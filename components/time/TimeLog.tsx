@@ -304,6 +304,39 @@ export function TimeLog({
 
   const allDaySeconds = completed.reduce((s, e) => s + e.duration_seconds, 0);
 
+  // One person's day at a glance (Hayk 2026-11-30): tracked time, quick checks, and the gaps where nothing was
+  // tracked (over 15 minutes) between their first and last timer.
+  const personDay = useMemo(() => {
+    if (!isAdmin || !designerId || orderId) return null;
+    const mine = entries
+      .filter((e) => e.user_id === designerId)
+      .map((e) => ({
+        e,
+        s: Date.parse(e.started_at),
+        end: e.ended_at ? Date.parse(e.ended_at) : nowMs,
+      }))
+      .sort((a, b) => a.s - b.s);
+    if (!mine.length) return null;
+    const quick = mine.filter((m) => (m.e.notes ?? "").trim() === "Quick check");
+    const tracked = mine.reduce((n, m) => n + (m.e.ended_at ? m.e.duration_seconds : 0), 0);
+    const gaps: { from: number; to: number }[] = [];
+    let reach = mine[0].end;
+    for (let i = 1; i < mine.length; i++) {
+      if (mine[i].s - reach > 15 * 60 * 1000) gaps.push({ from: reach, to: mine[i].s });
+      reach = Math.max(reach, mine[i].end);
+    }
+    const gapSeconds = gaps.reduce((n, g) => n + Math.round((g.to - g.from) / 1000), 0);
+    return {
+      first: mine[0].s,
+      last: reach,
+      tracked,
+      quickCount: quick.length,
+      quickSeconds: quick.reduce((n, m) => n + (m.e.ended_at ? m.e.duration_seconds : 0), 0),
+      gaps,
+      gapSeconds,
+    };
+  }, [isAdmin, designerId, orderId, entries, nowMs]);
+
   const jobLabel = orderId
     ? completed.find((e) => e.order_id === orderId)?.job_title ||
       inProgress.find((e) => e.order_id === orderId)?.job_title ||
@@ -376,6 +409,44 @@ export function TimeLog({
           ))}
         </div>
       )}
+      {personDay ? (
+        <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm">
+          <div className="flex flex-wrap gap-x-6 gap-y-1">
+            <span>
+              <span className="font-semibold text-slate-800">
+                {new Date(personDay.first).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} –{" "}
+                {new Date(personDay.last).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+              </span>
+              <span className="ml-1 text-slate-500">first to last timer</span>
+            </span>
+            <span className="tabular-nums">
+              <span className="font-semibold text-slate-800">{formatDuration(personDay.tracked)}</span>
+              <span className="ml-1 text-slate-500">tracked</span>
+            </span>
+            <span className="tabular-nums">
+              <span className="font-semibold text-blue-700">{personDay.quickCount}</span>
+              <span className="ml-1 text-slate-500">quick checks ({formatDuration(personDay.quickSeconds)})</span>
+            </span>
+            <span className="tabular-nums">
+              <span className={personDay.gapSeconds > 3600 ? "font-semibold text-red-600" : "font-semibold text-slate-800"}>
+                {formatDuration(personDay.gapSeconds)}
+              </span>
+              <span className="ml-1 text-slate-500">nothing tracked (gaps over 15 min)</span>
+            </span>
+          </div>
+          {personDay.gaps.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {personDay.gaps.map((g) => (
+                <span key={g.from} className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                  {new Date(g.from).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} –{" "}
+                  {new Date(g.to).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} ·{" "}
+                  {formatDuration(Math.round((g.to - g.from) / 1000))}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex flex-nowrap items-end gap-3 overflow-x-auto">
         {orderId ? null : (
           <>
