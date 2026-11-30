@@ -11,6 +11,9 @@ import { secretsMatch } from "@/lib/webhook-order";
 import { respondUrl } from "@/lib/notification-messages";
 import { boardExportDetails } from "@/lib/board-export-details";
 import type { ApprovalRow } from "@/lib/reorder-source";
+import { exportBoxes, isPickupReadyColumn, storedPickupFromSpecs, type ExportBox } from "@/lib/pickup-location-store";
+import { formatPickupNotifyLocation, pickDefaultPickupLocation } from "@/lib/pickup-locations";
+import { loadPickupLocations } from "@/lib/shipping-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -79,7 +82,12 @@ function readSecret(request: NextRequest): string | null {
  *   due_date (the card's production due date, YYYY-MM-DD, or null — Bazaar's
  *   board poller shows it as the portal "Due" date),
  *   hold_reason (newest Hold / Missing-info reason while the card sits in such a
- *   column, else null — the portal shows it as "We need: …").
+ *   column, else null — the portal shows it as "We need: …"),
+ *   pickup_location + pickup_hours (where the order waits for pickup: the address
+ *   the customer was told, else — for Ready to Ship / Pickups cards — the default
+ *   rule: 1025 E 16th St, or 306 Boyd St when scanned in at Boyd; else null),
+ *   box_count + boxes (the boxes staff entered in the Ready to Ship popup — size
+ *   and weight per box — from the newest shipping request; null when none).
  */
 /**
  * Card due date for the Bazaar portal. Hayk 2026-11-26: the portal must follow
@@ -259,6 +267,86 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Optional (additive): pickup address per card. Saved on the card when the
+  // ready-for-pickup message went out; otherwise for cards waiting in a Ready to
+  // Ship / Pickups column, the same default rule the message uses. A failure here
+  // never fails the export — the rows just carry null.
+  const pickupByOrder = new Map<string, { location: string; hours: string | null }>();
+  try {
+    const all = (orders ?? []) as OrderRow[];
+    const needDefault: OrderRow[] = [];
+    for (const o of all) {
+      const saved = storedPickupFromSpecs(o.specs);
+      if (saved) {
+        pickupByOrder.set(o.id, { location: saved.pickupLocation, hours: saved.pickupHours || null });
+      } else if (isPickupReadyColumn(columnById.get(o.column_id)?.name)) {
+        needDefault.push(o);
+      }
+    }
+    if (needDefault.length) {
+      const locations = await loadPickupLocations(adminClient, tenantId);
+      if (locations.length) {
+        const boydCols = ((columns ?? []) as ColumnRow[])
+          .filter((c) => /\bboyd\s+received\b/i.test(c.name ?? ""))
+          .map((c) => c.id);
+        const atBoyd = new Set<string>();
+        for (const o of needDefault) if (boydCols.includes(o.column_id)) atBoyd.add(o.id);
+        if (boydCols.length) {
+          for (let i = 0; i < needDefault.length; i += APPROVAL_CHUNK) {
+            const chunk = needDefault.slice(i, i + APPROVAL_CHUNK).map((o) => o.id);
+            const { data: moves } = await adminClient
+              .from("activity_log")
+              .select("order_id")
+              .eq("tenant_id", tenantId)
+              .eq("action", "moved")
+              .in("order_id", chunk)
+              .in("metadata->>to", boydCols);
+            for (const m of (moves ?? []) as { order_id: string }[]) atBoyd.add(m.order_id);
+          }
+        }
+        for (const o of needDefault) {
+          const loc = pickDefaultPickupLocation(locations, atBoyd.has(o.id));
+          if (loc) {
+            pickupByOrder.set(o.id, {
+              location: formatPickupNotifyLocation(loc),
+              hours: loc.hours_note?.trim() || null,
+            });
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error(
+      "[export/board-columns] pickup location lookup failed:",
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  // Optional (additive): boxes staff entered in the Ready to Ship popup (newest
+  // shipping request per card). A failure here never fails the export.
+  const boxesByOrder = new Map<string, ExportBox[]>();
+  for (let i = 0; i < orderIds.length; i += APPROVAL_CHUNK) {
+    const chunk = orderIds.slice(i, i + APPROVAL_CHUNK);
+    try {
+      const { data: reqs } = await adminClient
+        .from("shipping_requests")
+        .select("order_id, boxes, created_at")
+        .eq("tenant_id", tenantId)
+        .in("order_id", chunk)
+        .order("created_at", { ascending: false });
+      for (const r of (reqs ?? []) as { order_id: string; boxes: unknown }[]) {
+        if (boxesByOrder.has(r.order_id)) continue;
+        const boxes = exportBoxes(r.boxes);
+        if (boxes.length) boxesByOrder.set(r.order_id, boxes);
+      }
+    } catch (err) {
+      console.error(
+        "[export/board-columns] shipping boxes lookup failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
   const rows = ((orders ?? []) as OrderRow[]).map((order) => {
     const col = columnById.get(order.column_id);
     const details = boardExportDetails(
@@ -280,6 +368,12 @@ export async function GET(request: NextRequest) {
       // Why the card is held (Hold / Missing info), or null — the Bazaar portal
       // shows it to the partner as "We need: …".
       hold_reason: holdReasonByOrder.get(order.id) ?? null,
+      // Where the order waits for pickup (address + hours), or null.
+      pickup_location: pickupByOrder.get(order.id)?.location ?? null,
+      pickup_hours: pickupByOrder.get(order.id)?.hours ?? null,
+      // Boxes from the Ready to Ship popup (count + size/weight), or null.
+      box_count: boxesByOrder.get(order.id)?.length ?? null,
+      boxes: boxesByOrder.get(order.id) ?? null,
       ...details,
     };
   });

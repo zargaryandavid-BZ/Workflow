@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FedExConfig, ShippingSettings, ShippingSettingsPublic } from "@/lib/types";
 import { ordersScannedAtBoyd } from "@/lib/pickup-boyd";
+import { pickupSpecsPatch, storedPickupFromSpecs } from "@/lib/pickup-location-store";
 import {
   formatPickupNotifyLocation,
   pickDefaultPickupLocation,
@@ -198,32 +199,116 @@ export async function resolvePickupNotifyFields(
   client: Client,
   tenantId: string,
   pickupLocationId?: string | null,
-  orderIds: string[] = []
+  orderIds: string[] = [],
+  opts: { save?: boolean } = {}
 ): Promise<{ pickupLocation: string; pickupHours: string }> {
+  const ids = [...new Set(orderIds.map((id) => id?.trim()).filter(Boolean))] as string[];
   const settings = await loadShippingSettings(client, tenantId);
   const locations = await loadPickupLocations(client, tenantId);
   const wanted = pickupLocationId?.trim() || "";
   const explicit = wanted ? locations.find((l) => l.id === wanted) : null;
-  const selected =
-    explicit ??
-    pickDefaultPickupLocation(
-      locations,
-      await ordersScannedAtBoyd(client, tenantId, orderIds)
-    );
 
-  if (selected) {
-    return {
-      pickupLocation: formatPickupNotifyLocation(selected),
-      pickupHours: selected.hours_note?.trim() || "",
+  let result: { pickupLocation: string; pickupHours: string } | null = null;
+  if (explicit) {
+    result = {
+      pickupLocation: formatPickupNotifyLocation(explicit),
+      pickupHours: explicit.hours_note?.trim() || "",
     };
   }
+  // No explicit pick → reuse the address already told to the customer for this
+  // order (reminders / portal pickup choice say the same place as the first notice).
+  if (!result && ids.length) {
+    const saved = await loadStoredPickup(client, tenantId, ids);
+    if (saved) result = saved;
+  }
+  if (!result) {
+    const selected = pickDefaultPickupLocation(
+      locations,
+      await ordersScannedAtBoyd(client, tenantId, ids)
+    );
+    if (selected) {
+      result = {
+        pickupLocation: formatPickupNotifyLocation(selected),
+        pickupHours: selected.hours_note?.trim() || "",
+      };
+    }
+  }
+  if (!result) {
+    const config = resolveFedExConfig(settings);
+    const [street, cityLine, hours] = pickupLocationFromConfig(config);
+    result = {
+      pickupLocation: [street, cityLine].filter(Boolean).join(", "),
+      pickupHours: hours ?? "",
+    };
+  }
+  if (opts.save && ids.length && result.pickupLocation) {
+    await saveStoredPickup(client, tenantId, ids, result);
+  }
+  return result;
+}
 
-  const config = resolveFedExConfig(settings);
-  const [street, cityLine, hours] = pickupLocationFromConfig(config);
-  return {
-    pickupLocation: [street, cityLine].filter(Boolean).join(", "),
-    pickupHours: hours ?? "",
-  };
+/** The pickup saved on the first of these cards that has one. Never throws. */
+async function loadStoredPickup(
+  client: Client,
+  tenantId: string,
+  orderIds: string[]
+): Promise<{ pickupLocation: string; pickupHours: string } | null> {
+  try {
+    const { data } = await client
+      .from("orders")
+      .select("id, specs")
+      .eq("tenant_id", tenantId)
+      .in("id", orderIds);
+    for (const id of orderIds) {
+      const row = (data ?? []).find((r) => (r as { id: string }).id === id) as
+        | { specs: Record<string, unknown> | null }
+        | undefined;
+      const saved = storedPickupFromSpecs(row?.specs);
+      if (saved) return saved;
+    }
+  } catch {
+    /* fall through to the default rule */
+  }
+  return null;
+}
+
+/**
+ * Remember on each card the pickup address the customer was told, so the Bazaar
+ * portal shows the same place. Additive spec keys; never throws.
+ */
+export async function saveStoredPickup(
+  client: Client,
+  tenantId: string,
+  orderIds: string[],
+  pickup: { pickupLocation: string; pickupHours: string }
+): Promise<void> {
+  const patch = pickupSpecsPatch(pickup);
+  for (const id of orderIds) {
+    try {
+      const { data } = await client
+        .from("orders")
+        .select("specs")
+        .eq("tenant_id", tenantId)
+        .eq("id", id)
+        .maybeSingle();
+      if (!data) continue;
+      const specs = ((data as { specs: Record<string, unknown> | null }).specs ?? {}) as Record<
+        string,
+        unknown
+      >;
+      await client
+        .from("orders")
+        .update({ specs: { ...specs, ...patch } })
+        .eq("tenant_id", tenantId)
+        .eq("id", id);
+    } catch (err) {
+      console.error(
+        "[pickup] save location on card failed",
+        id,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
 }
 
 export function toPublicShippingSettings(

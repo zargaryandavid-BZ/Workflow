@@ -205,7 +205,8 @@ export async function POST(
               supabase,
               ctx.tenant.id,
               body.pickup_location_id,
-              [orderId]
+              [orderId],
+              { save: true }
             );
           return sendPickupReadyNotifications({
             orderId: orderId,

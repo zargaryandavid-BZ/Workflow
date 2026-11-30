@@ -408,7 +408,8 @@ export async function readyToShipSend(
             supabase,
             tenantId,
             body.pickup_location_id,
-            [orderId]
+            [orderId],
+            { save: true }
           );
           return sendPickupReadyNotifications({
             email: body.channel === "email" || body.channel === "both" ? email : null,
