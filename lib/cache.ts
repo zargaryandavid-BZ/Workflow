@@ -267,3 +267,20 @@ export async function swrSet<T>(
   const entry: SwrEntry<T> = { __swr: 1, v: value, at: Date.now() };
   await cacheSet(key, entry, keepSeconds);
 }
+
+/**
+ * Best-effort lock: true when this caller got it (or when the shared cache is
+ * unavailable — then callers just run as before). Used so a background job
+ * can't start while the previous run is still going.
+ */
+export async function cacheTryLock(key: string, ttlSeconds: number): Promise<boolean> {
+  const redis = getRedis();
+  if (!redis) return true;
+  try {
+    const res = await redis.set(key, String(Date.now()), { nx: true, ex: ttlSeconds });
+    return res === "OK";
+  } catch (err) {
+    noteRedisFailure(err);
+    return true;
+  }
+}

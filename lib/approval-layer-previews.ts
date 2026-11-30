@@ -15,6 +15,7 @@ import { fetchRespondArtworkPack } from "@/lib/respond-final-pdf";
 import { pdfPageCount } from "@/lib/append-pdf";
 import { skusForRespond } from "@/lib/respond-order";
 import { pdfPageTexts, rasterizePdfLayerPreviews } from "@/lib/pdf-layer-preview";
+import { cacheGet, cacheInvalidate, cacheSet } from "@/lib/cache";
 import { isWaitingApprovalColumn } from "@/lib/waiting-approval-column";
 import {
   layerPreviewManifestPath,
@@ -555,12 +556,18 @@ export async function generateApprovalLayerPreviewsIfWaitingColumn(
   return generateApprovalLayerPreviewsForOrder(order);
 }
 
+export type PreviewBuildOptions = {
+  /** Background cron: skip a PDF whose last build never finished (see below). */
+  fromCron?: boolean;
+};
+
 export async function generateApprovalLayerPreviewsForOrder(
-  order: Pick<Order, "id" | "title" | "tenant_id" | "specs">
+  order: Pick<Order, "id" | "title" | "tenant_id" | "specs">,
+  opts: PreviewBuildOptions = {}
 ): Promise<Record<string, RespondLayerPreview>> {
   const inflight = generatingByOrderId.get(order.id);
   if (inflight) return inflight;
-  const work = generateApprovalLayerPreviewsForOrderUncached(order).finally(
+  const work = generateApprovalLayerPreviewsForOrderUncached(order, opts).finally(
     () => generatingByOrderId.delete(order.id)
   );
   generatingByOrderId.set(order.id, work);
@@ -568,7 +575,8 @@ export async function generateApprovalLayerPreviewsForOrder(
 }
 
 async function generateApprovalLayerPreviewsForOrderUncached(
-  order: Pick<Order, "id" | "title" | "tenant_id" | "specs">
+  order: Pick<Order, "id" | "title" | "tenant_id" | "specs">,
+  opts: PreviewBuildOptions = {}
 ): Promise<Record<string, RespondLayerPreview>> {
   const admin = createAdminClient();
   const specs = (order.specs ?? {}) as Record<string, unknown>;
@@ -666,6 +674,19 @@ async function generateApprovalLayerPreviewsForOrderUncached(
     return previews;
   }
 
+  // A build that runs out of time or memory is killed before it can record a
+  // failure, and the 2-minute cron then retried the same heavy PDF forever
+  // (Hayk 2026-11-30: a 9-page proof OOM/timeout loop slowed the whole app).
+  // Mark the attempt first; clear it on success. The cron skips a marked PDF
+  // for 2 hours; staff actions (moving the card) still try right away.
+  const attemptKey = `wf:proof-build-attempt:v1:${fileId}:${rev}`;
+  if (opts.fromCron && (await cacheGet<string>(attemptKey))) {
+    throw new Error(
+      "Skipped: the last proof build for this PDF did not finish (too big / too slow). Retrying in 2 hours, or move the card to retry now."
+    );
+  }
+  await cacheSet(attemptKey, new Date().toISOString(), 2 * 60 * 60);
+
   const downloaded = await downloadDriveFileBytes(drive, fileId);
   if (!downloaded?.buffer?.length) {
     throw new Error("Could not download the Final PDF from Drive.");
@@ -755,6 +776,7 @@ async function generateApprovalLayerPreviewsForOrderUncached(
       )
     );
   }
+  await cacheInvalidate(attemptKey);
   return packFromManifest(packBySku, manifest, rev);
 }
 
@@ -921,7 +943,8 @@ export type WaitingApprovalPreviewResult = {
  * order with an open customer_approval notification.
  */
 export async function generateApprovalLayerPreviewsForWaitingOrders(
-  tenantId?: string
+  tenantId?: string,
+  opts: { fromCron?: boolean; deadlineMs?: number } = {}
 ): Promise<WaitingApprovalPreviewResult[]> {
   const admin = createAdminClient();
   let colQuery = admin
@@ -991,13 +1014,17 @@ export async function generateApprovalLayerPreviewsForWaitingOrders(
 
   const results: WaitingApprovalPreviewResult[] = [];
   for (const order of byId.values()) {
+    if (opts.deadlineMs && Date.now() > opts.deadlineMs) break; // next run continues
     try {
-      const previews = await generateApprovalLayerPreviewsForOrder({
-        id: order.id,
-        title: String(order.title ?? ""),
-        tenant_id: order.tenant_id,
-        specs: (order.specs ?? {}) as Order["specs"],
-      });
+      const previews = await generateApprovalLayerPreviewsForOrder(
+        {
+          id: order.id,
+          title: String(order.title ?? ""),
+          tenant_id: order.tenant_id,
+          specs: (order.specs ?? {}) as Order["specs"],
+        },
+        { fromCron: opts.fromCron }
+      );
       results.push({
         orderId: order.id,
         title: String(order.title ?? ""),
