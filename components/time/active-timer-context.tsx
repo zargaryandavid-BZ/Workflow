@@ -72,23 +72,7 @@ interface ActiveTimerContextValue {
   resume: (entryId: string) => Promise<void>;
   stop: (entryId: string) => Promise<void>;
   busyOrderId: string | null;
-  /** Prepress quick check in progress (someone asked about a job): its entry, the job, and the job to resume after. */
-  quickCheck: QuickCheckState | null;
-  startQuickCheck: (orderId: string, orderTitle?: string | null) => Promise<void>;
-  endQuickCheck: (opts?: { resume?: boolean }) => Promise<void>;
 }
-
-export interface QuickCheckState {
-  entryId: string;
-  orderId: string;
-  orderTitle: string | null;
-  startedAt: string;
-  resumeEntryId: string | null;
-  resumeTitle: string | null;
-  /** The quick check reused this job's own paused timer (pause it again at the end instead of stopping it). */
-  reused: boolean;
-}
-const QUICK_KEY = "wf_prepress_quick_check";
 
 const Ctx = createContext<ActiveTimerContextValue | null>(null);
 
@@ -436,130 +420,9 @@ export function ActiveTimerProvider({ children }: { children: React.ReactNode })
     [patch, refetch]
   );
 
-  // ── Prepress quick check (Hayk 2026-11-30) ──────────────────────────────
-  // People ask about random jobs all day. A quick check pauses the job he was working on, times the look on the
-  // asked-about job (logged as "Quick check"), and on Back/close stops it and resumes the job he was on.
-  const [quickCheck, setQuickCheck] = useState<QuickCheckState | null>(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const raw = window.localStorage.getItem(QUICK_KEY);
-      return raw ? (JSON.parse(raw) as QuickCheckState) : null;
-    } catch {
-      return null;
-    }
-  });
-  const quickRef = useRef<QuickCheckState | null>(quickCheck);
-  const saveQuick = useCallback((q: QuickCheckState | null) => {
-    quickRef.current = q;
-    setQuickCheck(q);
-    try {
-      if (q) window.localStorage.setItem(QUICK_KEY, JSON.stringify(q));
-      else window.localStorage.removeItem(QUICK_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-  }, []);
-
-  const endQuickCheck = useCallback(
-    async (opts?: { resume?: boolean }) => {
-      const q = quickRef.current;
-      if (!q) return;
-      saveQuick(null);
-      try {
-        if (q.reused) await patch(q.entryId, { action: "pause", pause_reason: "quick_check" });
-        else await patch(q.entryId, { ended_at: new Date().toISOString() });
-      } catch {
-        /* already stopped elsewhere */
-      }
-      if (opts?.resume !== false && q.resumeEntryId) {
-        try {
-          await patch(q.resumeEntryId, { action: "resume" });
-        } catch {
-          /* the job may have been stopped in the meantime */
-        }
-      }
-      notifyTimeEntriesChanged();
-      await refetch();
-    },
-    [patch, refetch, saveQuick]
-  );
-
-  const startQuickCheck = useCallback(
-    async (orderId: string, orderTitle?: string | null) => {
-      if (quickRef.current) await endQuickCheck({ resume: false });
-      setBusyOrderId(orderId);
-      try {
-        const running = entriesRef.current.find(
-          (e) => e.timer_kind === "prepress" && !e.ended_at && !e.paused_at && e.order_id !== orderId
-        );
-        if (running) await patch(running.id, { action: "pause", pause_reason: "quick_check" });
-        const existing = entriesRef.current.find(
-          (e) => e.timer_kind === "prepress" && e.order_id === orderId && !e.ended_at
-        );
-        let entryId: string;
-        if (existing) {
-          if (isTimerPaused(existing)) await patch(existing.id, { action: "resume" });
-          entryId = existing.id;
-        } else {
-          const res = await fetch("/api/time-entries", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ order_id: orderId, activity_type: "Prepress", timer_kind: "prepress", quick_check: true }),
-          });
-          const d = (await res.json().catch(() => ({}))) as { entry?: { id?: string }; id?: string; error?: string };
-          if (!res.ok) throw new Error(d.error ?? "Could not start the quick check");
-          entryId = d.entry?.id ?? d.id ?? "";
-        }
-        saveQuick({
-          entryId,
-          orderId,
-          orderTitle: orderTitle ?? null,
-          startedAt: new Date().toISOString(),
-          resumeEntryId: running?.id ?? null,
-          resumeTitle: running?.order_title ?? null,
-          reused: !!existing,
-        });
-        notifyTimeEntriesChanged();
-        await refetch();
-      } finally {
-        setBusyOrderId(null);
-      }
-    },
-    [endQuickCheck, patch, refetch, saveQuick]
-  );
-
-  // Starting real work on any job ends a quick check (no resume — he chose what to work on).
-  const startWithQuick = useCallback(
-    async (orderId: string, kind: TimerKind = "designer") => {
-      const q = quickRef.current;
-      if (q && kind === "prepress") {
-        saveQuick(null);
-        if (q.orderId === orderId) {
-          // Turn the quick check into real work: a fresh work timer (the quick check stays logged as a quick check).
-          try {
-            if (!q.reused) await patch(q.entryId, { ended_at: new Date().toISOString() });
-          } catch { /* ignore */ }
-          if (q.reused) {
-            notifyTimeEntriesChanged();
-            await refetch();
-            return;
-          }
-        } else {
-          try {
-            if (q.reused) await patch(q.entryId, { action: "pause", pause_reason: "jumped_job" });
-            else await patch(q.entryId, { ended_at: new Date().toISOString() });
-          } catch { /* ignore */ }
-        }
-        await refetch();
-      }
-      await start(orderId, kind);
-    },
-    [patch, refetch, saveQuick, start]
-  );
-
   const value = useMemo(
-    () => ({ forOrder, workedTotalForOrder, boardWorkedTotalForOrder, boardActiveForOrder, myActiveRunning, start: startWithQuick, pause, resume, stop, busyOrderId, quickCheck, startQuickCheck, endQuickCheck }),
-    [forOrder, workedTotalForOrder, boardWorkedTotalForOrder, boardActiveForOrder, myActiveRunning, startWithQuick, pause, resume, stop, busyOrderId, quickCheck, startQuickCheck, endQuickCheck]
+    () => ({ forOrder, workedTotalForOrder, boardWorkedTotalForOrder, boardActiveForOrder, myActiveRunning, start, pause, resume, stop, busyOrderId }),
+    [forOrder, workedTotalForOrder, boardWorkedTotalForOrder, boardActiveForOrder, myActiveRunning, start, pause, resume, stop, busyOrderId]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -580,8 +443,5 @@ export function useActiveTimer(): ActiveTimerContextValue {
     resume: async () => {},
     stop: async () => {},
     busyOrderId: null,
-    quickCheck: null,
-    startQuickCheck: async () => {},
-    endQuickCheck: async () => {},
   };
 }
