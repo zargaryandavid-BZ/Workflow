@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateApprovalLayerPreviewsForWaitingOrders } from "@/lib/approval-layer-previews";
 import { deliverQueuedApprovalsWhenReady } from "@/lib/notifications";
+import { cacheInvalidate, cacheTryLock } from "@/lib/cache";
+
+// One run at a time (Hayk 2026-11-30: runs every 2 min but a heavy proof build
+// takes up to 5 min, so 2–3 runs piled up and slowed the whole app).
+const CRON_LOCK_KEY = "wf:cron:approval-previews:lock";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -34,6 +39,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (!(await cacheTryLock(CRON_LOCK_KEY, 290))) {
+    return NextResponse.json({ ok: true, skipped: "previous run still going" });
+  }
+
   try {
     // Deliver any held approval links whose proof is ALREADY built FIRST, before
     // the (potentially minutes-long, ~1GB) rebuild below. Otherwise a single
@@ -46,7 +55,11 @@ export async function GET(req: NextRequest) {
       console.error("[cron/approval-previews] pre-build queued send failed:", err);
     }
 
-    const results = await generateApprovalLayerPreviewsForWaitingOrders();
+    const results = await generateApprovalLayerPreviewsForWaitingOrders(undefined, {
+      fromCron: true,
+      // Stop starting new builds near the end of the 300 s budget.
+      deadlineMs: Date.now() + 200_000,
+    });
     const built = results.filter((r) => !r.error && r.skus > 0).length;
     const failed = results.filter((r) => r.error);
 
@@ -75,5 +88,7 @@ export async function GET(req: NextRequest) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[cron/approval-previews] failed:", message);
     return NextResponse.json({ error: message }, { status: 500 });
+  } finally {
+    await cacheInvalidate(CRON_LOCK_KEY);
   }
 }
