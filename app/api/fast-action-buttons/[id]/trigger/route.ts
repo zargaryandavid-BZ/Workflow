@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { materializeDueOnProductionMove } from "@/lib/due-date-on-move.server";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
-import { prepressMustReleaseFromPulse, PREPRESS_RELEASE_IN_PULSE_MESSAGE } from "@/lib/permissions";
+import { prepressReleaseBlocked } from "@/lib/prepress-release-guard.server";
 import { logActivity } from "@/lib/automation";
 import { fireNotificationRules } from "@/lib/fire-notification-rules";
 import { isInvoiceTriggerStage, notifyCrmOrderFulfilled } from "@/lib/net-terms-fulfill";
@@ -74,7 +74,7 @@ export async function POST(
     return NextResponse.json({ ok: true, alreadyThere: true });
   }
 
-  // Prepress releases from Pulse, not with a Workflow button (Hayk 2026-11-30).
+  // Prepress has to time his work before a job leaves Prepress (Hayk 2026-11-30).
   if (ctx.role === "prepress" && order.column_id) {
     const { data: fromCol } = await supabase
       .from("board_columns")
@@ -82,9 +82,10 @@ export async function POST(
       .eq("id", order.column_id)
       .eq("tenant_id", tenantId)
       .maybeSingle();
-    if (prepressMustReleaseFromPulse(ctx.role, fromCol as { name?: string | null } | null)) {
-      return NextResponse.json({ error: PREPRESS_RELEASE_IN_PULSE_MESSAGE }, { status: 403 });
-    }
+    const blocked = await prepressReleaseBlocked(supabase, {
+      role: ctx.role, tenantId, orderId, fromColumnName: (fromCol as { name?: string | null } | null)?.name,
+    });
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 403 });
   }
 
   const { error: moveError } = await supabase

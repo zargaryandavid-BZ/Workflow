@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { prepressReleaseBlocked } from "@/lib/prepress-release-guard.server";
 import { logActivity, onEnterColumn } from "@/lib/automation";
 import { getMissingFields } from "@/lib/orders/validate-ready-to-move";
 import { isDesignerQueueColumnName } from "@/lib/designer-queue-columns";
@@ -125,6 +126,12 @@ export async function performOrderMove(
     (!actorRole || !canMove(actorRole, typedFromColumn, typedColumn))
   ) {
     return { status: 403, body: { error: "You don't have permission to move this order here." } };
+  }
+  if (!skipDropPermission && fromColumnId !== toColumnId) {
+    const blocked = await prepressReleaseBlocked(supabase, {
+      role: actorRole, tenantId, orderId, fromColumnName: (typedFromColumn as { name?: string | null }).name,
+    });
+    if (blocked) return { status: 403, body: { error: blocked } };
   }
 
   // Incomplete cards may still enter Missing Info (exception) columns.
