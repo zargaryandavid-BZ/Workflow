@@ -5,16 +5,15 @@ import { pickDefaultPickupLocation, isBoydPickupLocation } from "./pickup-locati
 const boyd = { id: "b", name: "306 Boyd St", street: "306 Boyd St" };
 const main = { id: "m", name: "1025 E 16th St,", street: "1025 E 16th St" };
 
-test("default pickup is 1025 E 16th St unless scanned at Boyd", () => {
-  assert.equal(pickDefaultPickupLocation([boyd, main], false)?.id, "m");
-  assert.equal(pickDefaultPickupLocation([boyd, main], true)?.id, "b");
-  assert.equal(pickDefaultPickupLocation([main, boyd], true)?.id, "b");
+test("default pickup is always 306 Boyd St (staff can pick 16th St)", () => {
+  assert.equal(pickDefaultPickupLocation([boyd, main])?.id, "b");
+  assert.equal(pickDefaultPickupLocation([main, boyd])?.id, "b");
 });
 
 test("single-address tenants keep their only address", () => {
-  assert.equal(pickDefaultPickupLocation([boyd], false)?.id, "b");
-  assert.equal(pickDefaultPickupLocation([main], true)?.id, "m");
-  assert.equal(pickDefaultPickupLocation([], true), null);
+  assert.equal(pickDefaultPickupLocation([boyd])?.id, "b");
+  assert.equal(pickDefaultPickupLocation([main])?.id, "m");
+  assert.equal(pickDefaultPickupLocation([]), null);
 });
 
 test("Boyd detection uses name, street or address line", () => {

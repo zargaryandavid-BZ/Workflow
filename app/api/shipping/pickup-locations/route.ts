@@ -9,12 +9,10 @@ import {
   pickDefaultPickupLocation,
   toStaffPickupLocation,
 } from "@/lib/pickup-locations";
-import { ordersScannedAtBoyd } from "@/lib/pickup-boyd";
 
 /**
  * Signed-in staff: pickup addresses for ready-to-ship SMS (no FedEx secrets).
- * `?orderIds=a,b` also returns `defaultId`: 1025 E 16th St unless the order
- * was scanned in at Boyd ("Boyd Received") — then 306 Boyd St.
+ * Also returns `defaultId` (306 Boyd St unless staff pick another address).
  */
 export async function GET(request: Request) {
   const ctx = await getTenantContext();
@@ -44,13 +42,9 @@ export async function GET(request: Request) {
               position: 0,
             }),
           ];
-    const params = new URL(request.url).searchParams;
-    const orderIds = (params.get("orderIds") ?? params.get("orderId") ?? "")
-      .split(",")
-      .filter(Boolean);
-    const atBoyd = await ordersScannedAtBoyd(supabase, ctx.tenant.id, orderIds);
-    const defaultId = pickDefaultPickupLocation(locations, atBoyd)?.id ?? null;
-    return NextResponse.json({ locations, defaultId, atBoyd });
+    void request;
+    const defaultId = pickDefaultPickupLocation(locations)?.id ?? null;
+    return NextResponse.json({ locations, defaultId });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to load pickup locations";
