@@ -150,17 +150,14 @@ export function isBoydPickupLocation(loc: {
 }
 
 /**
- * Default pickup address for a "ready for pickup" message (Hayk 2026-11-26):
- * orders are picked up at the main shop (1025 E 16th St) unless the order was
- * scanned in at Boyd ("Boyd Received") — then it is waiting at 306 Boyd St.
- * Tenants with only one address keep that address.
+ * Default pickup address for a "ready for pickup" message (Hayk 2026-12-01):
+ * once an order is past Production Completed it is at 306 Boyd St, so every
+ * ready / pickup notice defaults to Boyd. 1025 E 16th St is used only when
+ * staff pick it in the Ready to Ship popup. Tenants with one address keep it.
  */
 export function pickDefaultPickupLocation<
   T extends { name?: string | null; street?: string | null; addressLine?: string | null },
->(locations: T[], atBoyd: boolean): T | null {
+>(locations: T[]): T | null {
   if (locations.length === 0) return null;
-  const boyd = locations.find((l) => isBoydPickupLocation(l)) ?? null;
-  const main = locations.find((l) => !isBoydPickupLocation(l)) ?? null;
-  if (atBoyd) return boyd ?? main ?? locations[0]!;
-  return main ?? boyd ?? locations[0]!;
+  return locations.find((l) => isBoydPickupLocation(l)) ?? locations[0]!;
 }

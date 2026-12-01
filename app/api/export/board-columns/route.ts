@@ -286,26 +286,8 @@ export async function GET(request: NextRequest) {
     if (needDefault.length) {
       const locations = await loadPickupLocations(adminClient, tenantId);
       if (locations.length) {
-        const boydCols = ((columns ?? []) as ColumnRow[])
-          .filter((c) => /\bboyd\s+received\b/i.test(c.name ?? ""))
-          .map((c) => c.id);
-        const atBoyd = new Set<string>();
-        for (const o of needDefault) if (boydCols.includes(o.column_id)) atBoyd.add(o.id);
-        if (boydCols.length) {
-          for (let i = 0; i < needDefault.length; i += APPROVAL_CHUNK) {
-            const chunk = needDefault.slice(i, i + APPROVAL_CHUNK).map((o) => o.id);
-            const { data: moves } = await adminClient
-              .from("activity_log")
-              .select("order_id")
-              .eq("tenant_id", tenantId)
-              .eq("action", "moved")
-              .in("order_id", chunk)
-              .in("metadata->>to", boydCols);
-            for (const m of (moves ?? []) as { order_id: string }[]) atBoyd.add(m.order_id);
-          }
-        }
         for (const o of needDefault) {
-          const loc = pickDefaultPickupLocation(locations, atBoyd.has(o.id));
+          const loc = pickDefaultPickupLocation(locations);
           if (loc) {
             pickupByOrder.set(o.id, {
               location: formatPickupNotifyLocation(loc),

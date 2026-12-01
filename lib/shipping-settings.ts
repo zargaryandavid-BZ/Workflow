@@ -2,7 +2,6 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FedExConfig, ShippingSettings, ShippingSettingsPublic } from "@/lib/types";
-import { ordersScannedAtBoyd } from "@/lib/pickup-boyd";
 import { pickupSpecsPatch, storedPickupFromSpecs } from "@/lib/pickup-location-store";
 import {
   formatPickupNotifyLocation,
@@ -222,10 +221,7 @@ export async function resolvePickupNotifyFields(
     if (saved) result = saved;
   }
   if (!result) {
-    const selected = pickDefaultPickupLocation(
-      locations,
-      await ordersScannedAtBoyd(client, tenantId, ids)
-    );
+    const selected = pickDefaultPickupLocation(locations);
     if (selected) {
       result = {
         pickupLocation: formatPickupNotifyLocation(selected),

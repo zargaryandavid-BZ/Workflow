@@ -23,7 +23,6 @@ import {
   pickDefaultPickupLocation,
   toStaffPickupLocation,
 } from "@/lib/pickup-locations";
-import { ordersScannedAtBoyd } from "@/lib/pickup-boyd";
 import {
   formatGroupPartLocations,
   formatReadyToShipGroupLabel,
@@ -227,9 +226,9 @@ export async function readyToShipPickupLocations(
               position: 0,
             }),
           ];
-    const atBoyd = await ordersScannedAtBoyd(supabase, tenantId, orderIds);
-    const defaultId = pickDefaultPickupLocation(locations, atBoyd)?.id ?? null;
-    return NextResponse.json({ locations, defaultId, atBoyd });
+    void orderIds;
+    const defaultId = pickDefaultPickupLocation(locations)?.id ?? null;
+    return NextResponse.json({ locations, defaultId });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to load pickup locations";
