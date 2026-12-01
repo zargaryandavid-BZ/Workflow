@@ -5,6 +5,7 @@ import type { FedExConfig, ShippingSettings, ShippingSettingsPublic } from "@/li
 import { pickupSpecsPatch, storedPickupFromSpecs } from "@/lib/pickup-location-store";
 import {
   formatPickupNotifyLocation,
+  isBoydPickupLocation,
   pickDefaultPickupLocation,
   type ShippingPickupLocation,
   type ShippingPickupLocationDraft,
@@ -207,11 +208,13 @@ export async function resolvePickupNotifyFields(
   const wanted = pickupLocationId?.trim() || "";
   const explicit = wanted ? locations.find((l) => l.id === wanted) : null;
 
-  let result: { pickupLocation: string; pickupHours: string } | null = null;
+  let result: { pickupLocation: string; pickupHours: string; explicit?: boolean } | null = null;
   if (explicit) {
     result = {
       pickupLocation: formatPickupNotifyLocation(explicit),
       pickupHours: explicit.hours_note?.trim() || "",
+      // Remember a deliberate non-Boyd pick so reminders repeat it.
+      explicit: !isBoydPickupLocation(explicit),
     };
   }
   // No explicit pick → reuse the address already told to the customer for this
@@ -240,7 +243,7 @@ export async function resolvePickupNotifyFields(
   if (opts.save && ids.length && result.pickupLocation) {
     await saveStoredPickup(client, tenantId, ids, result);
   }
-  return result;
+  return { pickupLocation: result.pickupLocation, pickupHours: result.pickupHours };
 }
 
 /** The pickup saved on the first of these cards that has one. Never throws. */
@@ -276,7 +279,7 @@ export async function saveStoredPickup(
   client: Client,
   tenantId: string,
   orderIds: string[],
-  pickup: { pickupLocation: string; pickupHours: string }
+  pickup: { pickupLocation: string; pickupHours: string; explicit?: boolean }
 ): Promise<void> {
   const patch = pickupSpecsPatch(pickup);
   for (const id of orderIds) {

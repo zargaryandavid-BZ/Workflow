@@ -8,7 +8,12 @@
  * to Bazaar. Additive spec keys only — nothing else on the card changes.
  */
 
-export type StoredPickup = { pickupLocation: string; pickupHours: string };
+export type StoredPickup = {
+  pickupLocation: string;
+  pickupHours: string;
+  /** Staff picked a non-Boyd address in the Ready to Ship popup. */
+  explicit?: boolean;
+};
 
 /** Pure: the pickup saved on a card, or null. */
 export function storedPickupFromSpecs(
@@ -16,6 +21,10 @@ export function storedPickupFromSpecs(
 ): StoredPickup | null {
   const loc = typeof specs?.pickup_location === "string" ? specs.pickup_location.trim() : "";
   if (!loc) return null;
+  // Hayk 2026-12-01: orders past Production Completed are at 306 Boyd St. A saved
+  // non-Boyd address only counts when staff picked it on purpose — older cards
+  // saved 1025 E 16th St from the wrong default, and those must say Boyd.
+  if (!/\bboyd\b/i.test(loc) && specs?.pickup_location_explicit !== true) return null;
   const hours = typeof specs?.pickup_hours === "string" ? specs.pickup_hours.trim() : "";
   return { pickupLocation: loc, pickupHours: hours };
 }
@@ -26,6 +35,7 @@ export function pickupSpecsPatch(p: StoredPickup, now: Date = new Date()): Recor
     pickup_location: p.pickupLocation,
     pickup_hours: p.pickupHours || null,
     pickup_location_set_at: now.toISOString(),
+    ...(p.explicit ? { pickup_location_explicit: true } : {}),
   };
 }
 

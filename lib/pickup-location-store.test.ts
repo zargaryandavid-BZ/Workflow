@@ -5,9 +5,13 @@ import { exportBoxes, isPickupReadyColumn, pickupSpecsPatch, storedPickupFromSpe
 describe("pickup location on the card", () => {
   it("reads the saved address + hours", () => {
     assert.deepEqual(
-      storedPickupFromSpecs({ pickup_location: " Main shop — 1025 E 16th St, Los Angeles, CA 90021 ", pickup_hours: "Mon–Fri 9–5" })
+      storedPickupFromSpecs({ pickup_location: " Main shop — 1025 E 16th St, Los Angeles, CA 90021 ", pickup_hours: "Mon–Fri 9–5", pickup_location_explicit: true })
     , { pickupLocation: "Main shop — 1025 E 16th St, Los Angeles, CA 90021", pickupHours: "Mon–Fri 9–5" });
     assert.equal(storedPickupFromSpecs({}), null);
+    // 16th St saved by the old default (not picked by staff) → ignored, default = Boyd.
+    assert.equal(storedPickupFromSpecs({ pickup_location: "1025 E 16th St, Los Angeles, CA 90021" }), null);
+    assert.deepEqual(storedPickupFromSpecs({ pickup_location: "306 Boyd St, Los Angeles, CA 90013" }), {
+      pickupLocation: "306 Boyd St, Los Angeles, CA 90013", pickupHours: "" });
     assert.equal(storedPickupFromSpecs(null), null);
   });
 
@@ -15,6 +19,7 @@ describe("pickup location on the card", () => {
     const p = pickupSpecsPatch({ pickupLocation: "306 Boyd St", pickupHours: "" }, new Date("2026-11-30T00:00:00Z"));
     assert.deepEqual(Object.keys(p).sort(), ["pickup_hours", "pickup_location", "pickup_location_set_at"]);
     assert.equal(p.pickup_hours, null);
+    assert.equal(pickupSpecsPatch({ pickupLocation: "1025 E 16th St", pickupHours: "", explicit: true }).pickup_location_explicit, true);
   });
 
   it("knows the ready / pickup columns", () => {
