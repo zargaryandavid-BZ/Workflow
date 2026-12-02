@@ -13,6 +13,10 @@ import {
 import { generateSummaryPackingSlipPdf } from "@/lib/packing-slip-summary-pdf";
 import { defaultDeliveryAddress } from "@/lib/shipping-address";
 import type { SkuItem } from "@/lib/skus";
+import {
+  SENDER_PACKING_SPEC_KEY,
+  senderPackingFromSlipBoxes,
+} from "@/lib/sender-packing";
 import type { FedExRateOption, ShippingDeliveryAddress } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -557,11 +561,44 @@ export async function generateFloorPackingSlip(
     if (!buffer?.length) {
       return { error: "Packing slip PDF was empty", status: 500 };
     }
+    await saveSenderPacking(supabase, orderId, tenantId, normalizeSlipBoxes(body.boxes));
     return { buffer, orderNumber: exportData.orderNumber, part, totalParts };
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to generate packing slip";
     console.error("[floor-packing-slip]", err);
     return { error: message, status: 500 };
+  }
+}
+
+/**
+ * Remember the Sender's box sizes/weights on the order so Ready to Ship can
+ * offer them when the order was not repacked. Best effort: never fails the slip.
+ */
+export async function saveSenderPacking(
+  supabase: SupabaseClient,
+  orderId: string,
+  tenantId: string,
+  boxes: ThermalSlipBox[] | undefined
+): Promise<void> {
+  const packing = senderPackingFromSlipBoxes(boxes);
+  if (!packing) return;
+  try {
+    const { data } = await supabase
+      .from("orders")
+      .select("specs")
+      .eq("id", orderId)
+      .eq("tenant_id", tenantId)
+      .maybeSingle();
+    if (!data) return;
+    const specs = ((data as { specs?: unknown }).specs ?? {}) as Record<string, unknown>;
+    const { error } = await supabase
+      .from("orders")
+      .update({ specs: { ...specs, [SENDER_PACKING_SPEC_KEY]: packing } })
+      .eq("id", orderId)
+      .eq("tenant_id", tenantId);
+    if (error) console.warn("[sender-packing] save failed", error.message);
+  } catch (err) {
+    console.warn("[sender-packing] save failed", err);
   }
 }

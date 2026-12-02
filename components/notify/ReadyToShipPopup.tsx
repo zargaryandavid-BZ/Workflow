@@ -36,6 +36,12 @@ import {
   resizeBoxDrafts,
 } from "@/lib/box-size-presets";
 import { focusNextInputOnEnter } from "@/lib/focus-next-input";
+import {
+  readSenderPacking,
+  senderBoxDrafts,
+  senderPackingSummary,
+  sharedSenderSize,
+} from "@/lib/sender-packing";
 import { ScanNumberKeypad } from "@/components/fulfillment/ScanNumberKeypad";
 import { validateSmsRecipient } from "@/lib/sms";
 import { cn } from "@/lib/utils";
@@ -195,6 +201,30 @@ export function ReadyToShipPopup({
   /** First key replaces the current value (like selecting it). */
   const [keypadFresh, setKeypadFresh] = useState(true);
   const [sizePreset, setSizePreset] = useState("");
+  // Boxes the Sender entered on the packing slip. Ask whether the order was
+  // repacked: No → reuse them (editable), Yes → enter the new boxes.
+  const senderPacking = useMemo(
+    () => readSenderPacking(order.specs as Record<string, unknown> | null),
+    [order.specs]
+  );
+  const [repacked, setRepacked] = useState<boolean | null>(null);
+
+  function answerRepacked(value: boolean) {
+    setRepacked(value);
+    if (value || !senderPacking) {
+      setBoxes([emptyBox()]);
+      setBoxCount(1);
+      setSizePreset("");
+      return;
+    }
+    const drafts = senderBoxDrafts(senderPacking);
+    const shared = sharedSenderSize(senderPacking);
+    setBoxes(drafts.length > 0 ? drafts : [emptyBox()]);
+    setBoxCount(Math.max(1, drafts.length));
+    setSizePreset(
+      (READY_TO_SHIP_BOX_SIZE_PRESETS as readonly string[]).includes(shared) ? shared : ""
+    );
+  }
   // Units are fixed (shown inside each input) to keep the form short on phones.
   const dimUnit: ShippingDimUnit = "in";
   const weightUnit: ShippingWeightUnit = "lbs";
@@ -722,6 +752,49 @@ export function ReadyToShipPopup({
                 Required so the customer can choose pickup or delivery with
                 rates.
               </p>
+              {senderPacking ? (
+                repacked === null ? (
+                  <div className="rounded-md border border-blue-200 bg-blue-50 p-3">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Was this order repacked?
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      Sender packed: {senderPackingSummary(senderPacking)}
+                    </p>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => answerRepacked(false)}
+                        className="h-11 rounded-md bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700"
+                      >
+                        No, use sender&apos;s boxes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => answerRepacked(true)}
+                        className="h-11 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                      >
+                        Yes, new boxes
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-600">
+                    <span>
+                      {repacked
+                        ? "Repacked: enter the new box size, height and weight."
+                        : "Filled from the sender's packing. Edit if anything changed."}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRepacked(null)}
+                      className="font-medium text-blue-600 underline"
+                    >
+                      Change
+                    </button>
+                  </p>
+                )
+              ) : null}
               <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-end gap-2">
                 <label className="block min-w-0 text-sm text-slate-700">
                   Box size

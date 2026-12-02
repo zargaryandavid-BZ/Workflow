@@ -8,6 +8,7 @@ import {
 import {
   generatePackingSlipPdfFromExport,
   normalizeSlipBoxes,
+  saveSenderPacking,
   parsePackingSlipPageSize,
   type PackingSlipBoxInput,
 } from "@/lib/packing-slip-generate";
@@ -153,6 +154,13 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  await saveSenderPacking(
+    supabase,
+    exportData.order.id,
+    ctx.tenant.id,
+    normalizeSlipBoxes(body.boxes)
+  );
 
   const safeName = exportData.orderNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
 
