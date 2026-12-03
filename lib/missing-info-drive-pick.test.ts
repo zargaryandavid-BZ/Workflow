@@ -7,6 +7,7 @@ import {
   isPerItemFolderName,
   newCustomerFilesSince,
   pickFilesToMirror,
+  pickSubfoldersToScan,
 } from "./missing-info-drive-pick.ts";
 
 const staff = new Set(["designer@bazaarprinting.com"]);
@@ -58,5 +59,16 @@ describe("customer uploads", () => {
       ["new"]
     );
     assert.deepEqual(newCustomerFilesSince(files, null, staff), []);
+  });
+});
+
+describe("pickSubfoldersToScan", () => {
+  it("scans customer subfolders, skips FinalProd and files", () => {
+    const entries = [
+      { id: "s1", name: "Added Bleed", mimeType: FOLDER_MIME },
+      { id: "s2", name: "BZ-734_Mile High Cure_734_FinalProd", mimeType: FOLDER_MIME },
+      { id: "f1", name: "Sour Pack.pdf", mimeType: "application/pdf" },
+    ];
+    assert.deepEqual(pickSubfoldersToScan(entries).map((f) => f.id), ["s1"]);
   });
 });

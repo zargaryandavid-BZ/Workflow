@@ -93,3 +93,19 @@ export function newCustomerFilesSince(
     return Number.isFinite(t) && t > since;
   });
 }
+
+/** Max subfolders of an item folder the sweep looks inside (one level deep). */
+export const MAX_SUBFOLDERS_SCANNED = 10;
+
+/**
+ * Subfolders of a card's item folder whose files count as customer uploads.
+ * Why: customers sometimes make their own folder inside the order folder
+ * (Mile High BZ-734 / BZ-739 put bleed fixes in "Added Bleed"), and the sweep
+ * only listed loose files, so those cards sat in Missing Info. Skips the
+ * production "…_FinalProd" folder (staff output, not customer artwork).
+ */
+export function pickSubfoldersToScan(entries: SweepDriveFile[]): SweepDriveFile[] {
+  return entries
+    .filter((f) => isFolder(f) && !/finalprod$/i.test(f.name.trim()))
+    .slice(0, MAX_SUBFOLDERS_SCANNED);
+}

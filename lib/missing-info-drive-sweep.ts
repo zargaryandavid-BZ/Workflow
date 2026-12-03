@@ -34,6 +34,7 @@ import {
   isPerItemFolderName,
   newCustomerFilesSince,
   pickFilesToMirror,
+  pickSubfoldersToScan,
   type SweepDriveFile,
 } from "@/lib/missing-info-drive-pick";
 import type { GdriveSettings, Order } from "@/lib/types";
@@ -77,6 +78,18 @@ async function listDirect(drive: Drive, folderId: string): Promise<SweepDriveFil
       lastModifyingUser: f.lastModifyingUser ?? null,
       owners: f.owners ?? null,
     }));
+}
+
+/** Files inside the item folder's own subfolders (one level, no FinalProd). */
+async function listSubfolderFiles(
+  drive: Drive,
+  entries: SweepDriveFile[]
+): Promise<SweepDriveFile[]> {
+  const out: SweepDriveFile[] = [];
+  for (const folder of pickSubfoldersToScan(entries)) {
+    out.push(...(await listDirect(drive, folder.id)).filter((f) => !isFolder(f)));
+  }
+  return out;
 }
 
 async function folderMeta(
@@ -204,14 +217,16 @@ async function logAutoOutcome(
   });
 }
 
-/** Non-folder files in the card's item folder and its job folder (if any). */
+/** Non-folder files in the card's item folder (incl. its subfolders) and its job folder (if any). */
 async function cardDriveHasFiles(drive: Drive, order: Order): Promise<boolean> {
   const url = driveFolderUrlFromOrderSpecs((order.specs ?? {}) as Record<string, unknown>);
   const itemId = url ? parseDriveIdFromUrl(url) : null;
   if (!itemId) return false;
   const meta = await folderMeta(drive, itemId);
   if (!meta || meta.trashed) return false;
-  if (driveListingHasFiles(await listDirect(drive, itemId))) return true;
+  const itemEntries = await listDirect(drive, itemId);
+  if (driveListingHasFiles(itemEntries)) return true;
+  if (driveListingHasFiles(await listSubfolderFiles(drive, itemEntries))) return true;
   const parentId = isPerItemFolderName(meta.name) ? meta.parents[0] : null;
   if (parentId && driveListingHasFiles(await listDirect(drive, parentId))) return true;
   return false;
@@ -475,7 +490,8 @@ export async function runMissingInfoDriveSweepForTenant(
     try {
       const meta = await folderMeta(drive, itemId);
       if (!meta || meta.trashed) continue;
-      const itemFiles = (await listDirect(drive, itemId)).filter((f) => !isFolder(f));
+      const itemEntries = await listDirect(drive, itemId);
+      const itemFiles = itemEntries.filter((f) => !isFolder(f));
 
       // 1) Mirror loose job-folder files into this item folder.
       const copied: SweepDriveFile[] = [];
@@ -519,8 +535,9 @@ export async function runMissingInfoDriveSweepForTenant(
       // 2) Missing Info → back to where the missing-info link sends it.
       if (!missingCol || order.column_id !== missingCol.id) continue;
       staffEmails ??= await loadStaffEmails(admin, tenantId);
+      const subFiles = await listSubfolderFiles(drive, itemEntries);
       const fresh = newCustomerFilesSince(
-        [...itemFiles, ...parentFiles],
+        [...itemFiles, ...subFiles, ...parentFiles],
         order.last_moved_at as string | null,
         staffEmails
       );
