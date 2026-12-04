@@ -1,22 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseBalancedDesigner, designerOrderKey } from "./designer-balance.ts";
+import {
+  chooseBalancedDesigner,
+  designerOrderKey,
+  isDesignerLoadColumnName,
+} from "./designer-balance.ts";
 
-test("fewest recent orders wins even with a bigger open queue", () => {
+test("least busy (open orders) wins", () => {
   assert.equal(
     chooseBalancedDesigner([
-      { id: "har", recentOrders: 30, openQueue: 2 },
-      { id: "marianna", recentOrders: 20, openQueue: 6 },
+      { id: "har", openOrders: 30, recentOrders: 5 },
+      { id: "marianna", openOrders: 12, recentOrders: 20 },
     ]),
     "marianna"
   );
 });
 
-test("equal recent orders → smaller open queue wins", () => {
+test("equal busy → fewer recent orders wins (no pool-order bias)", () => {
   assert.equal(
     chooseBalancedDesigner([
-      { id: "har", recentOrders: 10, openQueue: 5 },
-      { id: "marianna", recentOrders: 10, openQueue: 3 },
+      { id: "har", openOrders: 4, recentOrders: 10 },
+      { id: "marianna", openOrders: 4, recentOrders: 7 },
     ]),
     "marianna"
   );
@@ -25,25 +29,20 @@ test("equal recent orders → smaller open queue wins", () => {
 test("full tie → pool order", () => {
   assert.equal(
     chooseBalancedDesigner([
-      { id: "har", recentOrders: 0, openQueue: 0 },
-      { id: "marianna", recentOrders: 0, openQueue: 0 },
+      { id: "har", openOrders: 0, recentOrders: 0 },
+      { id: "marianna", openOrders: 0, recentOrders: 0 },
     ]),
     "har"
   );
 });
 
-test("alternates when assigning a stream of orders", () => {
-  const c = [
-    { id: "har", recentOrders: 0, openQueue: 0 },
-    { id: "marianna", recentOrders: 0, openQueue: 0 },
-  ];
-  const got: string[] = [];
-  for (let i = 0; i < 6; i++) {
-    const id = chooseBalancedDesigner(c)!;
-    got.push(id);
-    c.find((x) => x.id === id)!.recentOrders++;
+test("Hold / Missing Info / Waiting Approval count as busy; production does not", () => {
+  for (const n of ["Start (Create Order)", "Hold", "Missing Info / Changes", "Customer Replied", "Waiting Approval"]) {
+    assert.equal(isDesignerLoadColumnName(n), true, n);
   }
-  assert.deepEqual(got, ["har", "marianna", "har", "marianna", "har", "marianna"]);
+  for (const n of ["In Production", "Prepress", "🫡 Ready to Ship", "Shipped Customer", null]) {
+    assert.equal(isDesignerLoadColumnName(n), false, String(n));
+  }
 });
 
 test("empty → null; order key groups lines of one order", () => {
