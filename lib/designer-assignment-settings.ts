@@ -2,6 +2,13 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isDesignerQueueColumnName } from "@/lib/designer-queue-columns";
+import {
+  chooseBalancedDesigner,
+  designerOrderKey,
+} from "@/lib/designer-balance";
+
+/** Window used to keep new-order counts even between pool designers. */
+export const DESIGNER_BALANCE_WINDOW_DAYS = 7;
 
 /**
  * Tenant config for automatic designer assignment, stored as columns on
@@ -103,10 +110,33 @@ async function openQueueCount(
   return count ?? 0;
 }
 
+/** Distinct orders given to one designer in the recent balance window. */
+async function recentOrderCount(
+  client: SupabaseClient,
+  tenantId: string,
+  designerId: string,
+  sinceIso: string
+): Promise<number> {
+  const { data } = await client
+    .from("orders")
+    .select("id, specs")
+    .eq("tenant_id", tenantId)
+    .eq("specs->>designer_id", designerId)
+    .gte("created_at", sinceIso)
+    .limit(5000);
+  const keys = new Set<string>();
+  for (const r of (data ?? []) as { id: string; specs: Record<string, unknown> | null }[]) {
+    keys.add(designerOrderKey(r.specs, r.id));
+  }
+  return keys.size;
+}
+
 /**
- * The pool designer with the fewest open Start/In-Progress cards. Ties break by
- * pool order (stable). `excludeId` lets the stale-transfer skip the current
- * designer. Returns null when the pool is empty.
+ * The pool designer who should get the next order: whoever was given the
+ * fewest orders in the last DESIGNER_BALANCE_WINDOW_DAYS days (keeps counts
+ * even), then the smaller open Start/In-Progress queue, then pool order.
+ * `excludeId` lets the stale-transfer skip the current designer. Returns null
+ * when the pool is empty.
  */
 export async function pickLeastBusyDesigner(
   client: SupabaseClient,
@@ -119,14 +149,15 @@ export async function pickLeastBusyDesigner(
   if (pool.length === 1) return pool[0] ?? null;
 
   const columnIds = await designerQueueColumnIds(client, tenantId);
-  let best: string | null = null;
-  let bestCount = Number.POSITIVE_INFINITY;
-  for (const id of pool) {
-    const n = await openQueueCount(client, tenantId, columnIds, id);
-    if (n < bestCount) {
-      bestCount = n;
-      best = id;
-    }
-  }
-  return best;
+  const sinceIso = new Date(
+    Date.now() - DESIGNER_BALANCE_WINDOW_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const candidates = await Promise.all(
+    pool.map(async (id) => ({
+      id,
+      recentOrders: await recentOrderCount(client, tenantId, id, sinceIso),
+      openQueue: await openQueueCount(client, tenantId, columnIds, id),
+    }))
+  );
+  return chooseBalancedDesigner(candidates);
 }
