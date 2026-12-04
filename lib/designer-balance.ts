@@ -1,40 +1,18 @@
 /**
  * Pure picker for designer auto-assign (Settings → Designers).
  *
- * Rule: the LEAST BUSY designer gets the next order. "Busy" used to mean only
- * cards in Start / In Progress, so a designer who moved cards out of Start
- * (to Hold, Missing Info, Waiting Approval…) looked free while still holding
- * that work — and ties went to whoever was first in the pool. Result Nov 2026:
- * Har 134 orders vs Marianna 88. Now busy = every open ORDER the designer still
- * owns in the design stages below (counted by order, not card). Ties go to the
- * designer given fewer orders recently, then pool order.
+ * Rule (unchanged): fewest open cards in Start / In Progress wins. Fix: a TIE
+ * used to go to whoever was first in the pool every time (Har), so he got far
+ * more orders (Nov 2026: Har 134 vs Marianna 88). Now a tie goes to the
+ * designer given fewer orders recently; pool order only if that ties too.
  */
 export type DesignerBalanceCandidate = {
   id: string;
-  /** Open orders still with the designer (design-stage columns). */
-  openOrders: number;
+  /** Open cards in the designer's Start / In Progress queue. */
+  openQueue: number;
   /** Distinct orders assigned to this designer in the recent window. */
   recentOrders: number;
 };
-
-const LOAD_KEYS = new Set([
-  "start create order",
-  "start",
-  "in progress",
-  "hold",
-  "missing info changes",
-  "customer replied",
-  "waiting approval",
-]);
-
-function key(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
-}
-
-/** Columns where an order is still the designer's open work. */
-export function isDesignerLoadColumnName(name: string | null | undefined): boolean {
-  return !!name && LOAD_KEYS.has(key(name));
-}
 
 export function chooseBalancedDesigner(
   candidates: DesignerBalanceCandidate[]
@@ -44,8 +22,8 @@ export function chooseBalancedDesigner(
     if (!c?.id) continue;
     if (
       !best ||
-      c.openOrders < best.openOrders ||
-      (c.openOrders === best.openOrders && c.recentOrders < best.recentOrders)
+      c.openQueue < best.openQueue ||
+      (c.openQueue === best.openQueue && c.recentOrders < best.recentOrders)
     ) {
       best = c;
     }

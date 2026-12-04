@@ -1,13 +1,13 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isDesignerQueueColumnName } from "@/lib/designer-queue-columns";
 import {
   chooseBalancedDesigner,
   designerOrderKey,
-  isDesignerLoadColumnName,
 } from "@/lib/designer-balance";
 
-/** Window used to keep new-order counts even between pool designers. */
+/** Tie-break window: who was given fewer orders in these many days. */
 export const DESIGNER_BALANCE_WINDOW_DAYS = 7;
 
 /**
@@ -78,8 +78,8 @@ export async function getDesignerAssignmentSettings(
   return normalizeDesignerAssignment(data as Record<string, unknown> | null);
 }
 
-/** IDs of the columns where an order is still the designer's open work. */
-async function designerLoadColumnIds(
+/** IDs of the Start / In Progress columns — where a designer's open work lives. */
+async function designerQueueColumnIds(
   client: SupabaseClient,
   tenantId: string
 ): Promise<string[]> {
@@ -88,34 +88,29 @@ async function designerLoadColumnIds(
     .select("id, name")
     .eq("tenant_id", tenantId);
   return ((cols ?? []) as { id: string; name: string | null }[])
-    .filter((c) => isDesignerLoadColumnName(c.name))
+    .filter((c) => isDesignerQueueColumnName(c.name))
     .map((c) => c.id);
 }
 
-/** Distinct open orders one designer still holds in the load columns. */
-async function openOrderCount(
+/** Open (Start / In Progress) card count for one designer. */
+async function openQueueCount(
   client: SupabaseClient,
   tenantId: string,
   columnIds: string[],
   designerId: string
 ): Promise<number> {
   if (columnIds.length === 0) return 0;
-  const { data } = await client
+  const { count } = await client
     .from("orders")
-    .select("id, specs")
+    .select("id", { count: "exact", head: true })
     .eq("tenant_id", tenantId)
     .eq("specs->>designer_id", designerId)
     .in("column_id", columnIds)
-    .is("removed_at", null)
-    .limit(5000);
-  const keys = new Set<string>();
-  for (const r of (data ?? []) as { id: string; specs: Record<string, unknown> | null }[]) {
-    keys.add(designerOrderKey(r.specs, r.id));
-  }
-  return keys.size;
+    .is("removed_at", null);
+  return count ?? 0;
 }
 
-/** Distinct orders given to one designer in the recent balance window. */
+/** Distinct orders given to one designer in the tie-break window. */
 async function recentOrderCount(
   client: SupabaseClient,
   tenantId: string,
@@ -137,12 +132,11 @@ async function recentOrderCount(
 }
 
 /**
- * The least-busy pool designer: fewest open orders still in their hands
- * (Start, Hold, Missing Info, Customer Replied, Waiting Approval — by order,
- * not card). Ties: fewer orders given in the last DESIGNER_BALANCE_WINDOW_DAYS
- * days, then pool order.
- * `excludeId` lets the stale-transfer skip the current designer. Returns null
- * when the pool is empty.
+ * The pool designer with the fewest open Start/In-Progress cards. Ties go to
+ * the designer given fewer orders in the last DESIGNER_BALANCE_WINDOW_DAYS
+ * days (was: always the first pool designer), then pool order. `excludeId`
+ * lets the stale-transfer skip the current designer. Returns null when the
+ * pool is empty.
  */
 export async function pickLeastBusyDesigner(
   client: SupabaseClient,
@@ -154,14 +148,14 @@ export async function pickLeastBusyDesigner(
   if (pool.length === 0) return null;
   if (pool.length === 1) return pool[0] ?? null;
 
-  const columnIds = await designerLoadColumnIds(client, tenantId);
+  const columnIds = await designerQueueColumnIds(client, tenantId);
   const sinceIso = new Date(
     Date.now() - DESIGNER_BALANCE_WINDOW_DAYS * 24 * 60 * 60 * 1000
   ).toISOString();
   const candidates = await Promise.all(
     pool.map(async (id) => ({
       id,
-      openOrders: await openOrderCount(client, tenantId, columnIds, id),
+      openQueue: await openQueueCount(client, tenantId, columnIds, id),
       recentOrders: await recentOrderCount(client, tenantId, id, sinceIso),
     }))
   );
