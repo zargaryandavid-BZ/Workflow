@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { orderNumberQrPng } from "./order-qr.ts";
 import { pdfWinAnsiText } from "./pdf-winansi-text.ts";
-import { stampPoweredByFooter } from "./pdf-powered-by-footer.ts";
+import { stampThermalPoweredByFooter } from "./pdf-powered-by-footer.ts";
 
 const require = createRequire(import.meta.url);
 const PDFDocument = require("pdfkit") as typeof import("pdfkit");
@@ -50,7 +50,7 @@ const THERMAL_ROOMY_ROWS = 6;
 const THERMAL_ROWS_TOP = 94;
 
 /** Space kept at the bottom of every 4×6 page for the Powered-by footer. */
-const THERMAL_FOOTER_RESERVE = 26;
+const THERMAL_FOOTER_RESERVE = 34;
 
 /** Row geometry for a box slip with `count` SKUs (all fit above y=406, clear of the footer). */
 export function thermalRowLayout(count: number) {
@@ -662,8 +662,8 @@ export async function generateThermalBoxSlipPdf(input: {
         packedAt: new Date(),
       });
     }
-    // 4×6: rows end by y≈401, the pallet total bar by y≈404.
-    stampPoweredByFooter(doc, { fontSize: 5.5, bottomOffset: 20 });
+    // 4×6: rows end by y≈393, the pallet total bar by y≈396; the two-line footer starts at y=402.
+    stampThermalPoweredByFooter(doc);
     doc.end();
   } catch (err) {
     try {

@@ -268,7 +268,7 @@ export async function generateMultiitemBoxSlipPdf(
       });
   }
 
-  stampPoweredByFooter(doc, { fontSize: 7, bottomOffset: 26 });
+  stampPoweredByFooter(doc, { fontSize: 8.5, bottomOffset: 26, bold: true });
   doc.end();
   return done;
 }

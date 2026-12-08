@@ -138,7 +138,7 @@ function drawHeader(
     .stroke();
 
   // Workflow source marker, fixed to the far top-left of every ticket page.
-  doc.fillColor("#9aa4b5").fontSize(7).font("Helvetica");
+  doc.fillColor("#111827").fontSize(7).font("Helvetica-Bold");
   textAt(doc, JOB_TICKET_SOURCE_LABEL, 8, 2);
 
   // Build label: "JOB TICKET · Sep 29, 2026"
@@ -1069,7 +1069,7 @@ function drawArtworkPage(
   const textW = qrX - qrGap - MARGIN;
 
   doc.rect(0, 0, PAGE_WIDTH, artHeaderH).fill("#1a1a2e");
-  doc.fillColor("#d1d5db").fontSize(7).font("Helvetica");
+  doc.fillColor("#ffffff").fontSize(7).font("Helvetica-Bold");
   textAt(doc, JOB_TICKET_SOURCE_LABEL, 8, 2);
   doc
     .fillColor("#ffffff")

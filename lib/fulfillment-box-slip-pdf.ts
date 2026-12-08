@@ -187,7 +187,7 @@ export async function generateFulfillmentBoxSlipPdf(
       );
   }
 
-  stampPoweredByFooter(doc, { bottomOffset: 34 });
+  stampPoweredByFooter(doc, { fontSize: 9, bottomOffset: 34, bold: true });
   doc.end();
   return done;
 }
