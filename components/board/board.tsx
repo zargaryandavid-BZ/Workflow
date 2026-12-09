@@ -4771,8 +4771,12 @@ export function Board({
           onClose={() => {
             const canceled = notifyPopup;
             setNotifyPopup(null);
+            // Approval (Hayk 2026-12-09): a card must not sit in Waiting
+            // Approval unless the request really went out — closing the send
+            // screen without sending puts it back where it came from.
             if (
-              canceled.notifyColumn.notify_type === "ready_to_ship" &&
+              (canceled.notifyColumn.notify_type === "ready_to_ship" ||
+                canceled.notifyColumn.notify_type === "customer_approval") &&
               canceled.fromColumnId &&
               canceled.fromColumnId !== canceled.notifyColumn.column_id
             ) {

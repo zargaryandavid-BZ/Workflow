@@ -118,7 +118,9 @@ export function NotificationPopup({
         smsConfigured={smsConfigured}
         publicAppUrl={publicAppUrl}
         groupOrderIds={groupOrderIds}
-        onClose={dismissWithoutSending}
+        // Closing without sending no longer saves a silent "Manual" — the
+        // board moves the card back (Manual is an explicit choice with a reason).
+        onClose={onClose}
         dismissing={dismissing}
         onSent={(toastMessage) => onSaved(toastMessage)}
         onCustomerChannelSaved={onCustomerChannelSaved}
