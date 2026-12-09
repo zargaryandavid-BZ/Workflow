@@ -17,6 +17,7 @@ import { priorityScoreFromSpecs } from "@/lib/order-priority-score";
 import { firstThumbnailUrl, type BoardThumbnail } from "@/lib/card-image";
 import { ColumnPriorityList } from "./column-priority-list";
 import { OrderCardTimeChips } from "./order-card-time-chips";
+import { CancelledBadge } from "./cancelled-badge";
 import { ListCardImageFallback } from "./use-list-card-image";
 import type { TimeChip } from "@/lib/time-chips";
 
@@ -242,6 +243,7 @@ export function BoardListView({
             ) : null}
             <ListCardImageFallback orderId={r.order.id} hasThumb={Boolean(r.thumb)} />
             {r.orderNo}
+            <CancelledBadge specs={r.order.specs} />
           </span>
         </td>
         <td className="max-w-[180px] truncate px-3 py-1.5 text-slate-700">
