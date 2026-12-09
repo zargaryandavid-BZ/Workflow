@@ -1,6 +1,7 @@
 "use client";
 
 import { PurchaseOrderPanel } from "@/components/outsource/purchase-order-panel";
+import { CancelledBadge } from "./cancelled-badge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -1923,6 +1924,7 @@ export function CardDetailModal({
                     specs={data?.order.specs}
                     className="ml-1"
                   />
+                  <CancelledBadge specs={data?.order.specs} className="ml-1" />
                 </>
               : loading ? "…" : "Order Details"}
             {displayOrderNumber ? (

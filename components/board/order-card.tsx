@@ -1934,6 +1934,16 @@ export function OrderCard({
         ) : null}
       </div>
 
+      {/* Cancelled at the source → full-width red bar (tag bar below stays). */}
+      {isCancelledOrderSpecs(order.specs) ? (
+        <div
+          className="flex h-[16px] w-full min-w-0 items-center justify-center overflow-hidden bg-red-600 px-1 text-[10.4px] font-bold uppercase leading-none tracking-wider text-white"
+          title="Order was cancelled (website, portal or CRM)"
+        >
+          Cancelled
+        </div>
+      ) : null}
+
       {/* Full-width tag footer bar — bar height fixed; font −20% from 13px */}
       {order.tag ? (
         <div

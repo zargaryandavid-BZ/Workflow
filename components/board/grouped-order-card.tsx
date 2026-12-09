@@ -36,6 +36,8 @@ import {
 } from "@/lib/webhook-source-styles";
 import { formatDesignerLoadSuffix } from "@/lib/designer-load";
 import { isRushOrder } from "@/lib/order-rush";
+import { isCancelledOrderSpecs } from "@/lib/order-cancelled";
+import { CancelledBadge } from "./cancelled-badge";
 import { WebhookSourceLabel } from "./webhook-source-label";
 import { MoveMenuSections } from "./move-menu-sections";
 import { CardDesignerWorkedBadge } from "./card-designer-worked-badge";
@@ -171,6 +173,7 @@ export function GroupedOrderCard({
 
   const shortKey = entry.key.replace(/^ORD-\d{4}-/, "");
   const hasRush = orders.some((o) => isRushOrder(o));
+  const cancelledOrder = orders.find((o) => isCancelledOrderSpecs(o.specs));
   const lockedOrder = orders.find((o) => Boolean((o as { locked_by?: string | null }).locked_by));
   const hasLock = Boolean(lockedOrder);
   const repFieldValues = fieldValuesByOrder[rep.id] ?? {};
@@ -362,6 +365,7 @@ export function GroupedOrderCard({
                 <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
               </span>
             ) : null}
+            {cancelledOrder ? <CancelledBadge specs={cancelledOrder.specs} /> : null}
             {hasLock ? (
               <span
                 className="inline-flex shrink-0 items-center"

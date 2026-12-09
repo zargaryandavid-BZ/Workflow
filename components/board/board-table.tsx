@@ -43,6 +43,7 @@ import {
   ARTWORK_FIELD_NAME,
 } from "@/lib/constants";
 import { orderTagsFromSpecs } from "@/lib/order-tags";
+import { CancelledBadge } from "./cancelled-badge";
 import { getActiveWarning, CARD_WARNING_BORDER_COLORS } from "@/lib/card-warning-rules";
 import { OrderBillingGlobe } from "./order-billing-globe";
 import { OrderNumberLabel } from "./order-number-label";
@@ -617,6 +618,7 @@ export function BoardTable({
                           />
                         </span>
                         <LinkedOrderNumbers title={order.title} specs={order.specs} />
+                        <CancelledBadge specs={order.specs} className="self-center" />
                         {cardTitle ? (
                           <span
                             className="min-w-0 flex-1 whitespace-normal break-words text-[13px] font-semibold leading-snug text-slate-700"
