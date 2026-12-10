@@ -108,10 +108,35 @@ async function withOrderInfo(
   }
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   const ctx = await getTenantContext();
   if (!ctx) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Mention pop-up (Hayk 2026-12-10): every one of MY unread @mentions from the
+  // last 30 days, whatever else is in the inbox. The general list below is capped
+  // at the newest 80–120 rows of all types, so an older unread mention could fall
+  // off it and never pop up again.
+  const params = request ? new URL(request.url).searchParams : null;
+  if (params?.get("unread_mentions") === "1") {
+    const own = await createClient();
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: mentionRows, error: mentionError } = await own
+      .from("user_notifications")
+      .select(SELECT)
+      .eq("tenant_id", ctx.tenant.id)
+      .eq("user_id", ctx.userId)
+      .eq("type", "note_mention")
+      .is("read_at", null)
+      .gte("created_at", since)
+      .order("created_at", { ascending: true })
+      .limit(50);
+    if (mentionError) {
+      if (tableMissing(mentionError)) return NextResponse.json({ notifications: [] });
+      return NextResponse.json({ error: mentionError.message }, { status: 500 });
+    }
+    return NextResponse.json({ notifications: (mentionRows ?? []) as UserNotification[] });
   }
 
   const isAdmin = ctx.role === "admin";

@@ -4,10 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
-import {
-  dedupedFetchRetryingStale404,
-  fetchRetryingStale404,
-} from "@/lib/fetch-with-auth";
+import { fetchRetryingStale404 } from "@/lib/fetch-with-auth";
 import type { UserNotification } from "@/lib/user-notifications";
 
 function asNotification(row: Record<string, unknown>): UserNotification | null {
@@ -28,30 +25,13 @@ function asNotification(row: Record<string, unknown>): UserNotification | null {
   };
 }
 
-// On page load, pop any unread @mention from the last day (was 10 minutes, so
-// someone away from the desk never saw the pop-up). "Keep unread" skips it for
-// the rest of this browser session without marking it read.
-const RECENT_MS = 24 * 60 * 60 * 1000;
-const SKIP_KEY = "wf:mention-popup-skipped";
-
-function readSkipped(): Set<string> {
-  try {
-    const raw = window.sessionStorage.getItem(SKIP_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function addSkipped(id: string) {
-  try {
-    const s = readSkipped();
-    s.add(id);
-    window.sessionStorage.setItem(SKIP_KEY, JSON.stringify([...s].slice(-200)));
-  } catch {
-    // storage unavailable — skip just won't persist across reloads
-  }
-}
+// Must-acknowledge @mention pop-up (Hayk 2026-12-10). Every unread @mention
+// (last 30 days) pops up and stays until the teammate clicks "Seen" (or opens
+// the job). There is no skip: the old "Keep unread" button and the 24-hour
+// window let mentions slip by unseen. Realtime pops new ones instantly; a
+// one-minute re-check and a re-check when the tab regains focus catch any the
+// live connection missed.
+const RECHECK_MS = 60 * 1000;
 
 export function MentionNotificationPopup({
   userId,
@@ -69,7 +49,6 @@ export function MentionNotificationPopup({
       if (n.user_id !== userId) return;
       if (n.actor_id && n.actor_id === userId) return;
       if (n.read_at) return;
-      if (typeof window !== "undefined" && readSkipped().has(n.id)) return;
       setQueue((prev) =>
         prev.some((x) => x.id === n.id) ? prev : [...prev, n]
       );
@@ -79,19 +58,31 @@ export function MentionNotificationPopup({
 
   useEffect(() => {
     if (!userId) return;
-    const cutoff = Date.now() - RECENT_MS;
-    void dedupedFetchRetryingStale404("/api/user-notifications", { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const json = (await res.json()) as { notifications?: UserNotification[] };
-        for (const n of json.notifications ?? []) {
-          if (n.read_at) continue;
-          const t = new Date(n.created_at).getTime();
-          if (!Number.isFinite(t) || t < cutoff) continue;
-          enqueue(n);
-        }
+    let stopped = false;
+    const load = () => {
+      void fetchRetryingStale404("/api/user-notifications?unread_mentions=1", {
+        cache: "no-store",
       })
-      .catch(() => undefined);
+        .then(async (res) => {
+          if (!res.ok || stopped) return;
+          const json = (await res.json()) as { notifications?: UserNotification[] };
+          for (const n of json.notifications ?? []) enqueue(n);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, RECHECK_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", load);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [userId, enqueue]);
 
   useEffect(() => {
@@ -144,12 +135,6 @@ export function MentionNotificationPopup({
     }
   }
 
-  function keepUnread() {
-    const id = current?.id;
-    setQueue((prev) => prev.slice(1));
-    if (id) addSkipped(id);
-  }
-
   function openJob() {
     const orderId = current?.order_id;
     dismiss();
@@ -162,61 +147,53 @@ export function MentionNotificationPopup({
 
   return createPortal(
     <div
-      className="fixed left-0 top-0 z-[220] flex h-[100dvh] w-screen items-center justify-center bg-black/40 p-4"
+      className="fixed left-0 top-0 z-[220] flex h-[100dvh] w-screen items-center justify-center bg-black/60 p-4"
       role="presentation"
     >
       <div
-        role="dialog"
+        role="alertdialog"
+        aria-modal="true"
         aria-labelledby="mention-popup-title"
-        className="relative mx-auto w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl"
+        className="relative mx-auto w-full max-w-xl overflow-hidden rounded-2xl border-4 border-blue-600 bg-white shadow-2xl"
       >
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-          Mentioned you
-          {current.actor_name ? (
-            <span className="font-normal text-slate-500">
-              {" "}
-              · {current.actor_name}
-            </span>
-          ) : null}
-        </p>
-        <p
-          id="mention-popup-title"
-          className="mt-3 whitespace-pre-wrap text-sm text-slate-900"
-        >
-          {current.body?.trim() || "You were mentioned in a note."}
-        </p>
-        {current.order_id ? (
-          <button
-            type="button"
-            onClick={openJob}
-            className="mt-4 text-left text-base font-semibold text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-900"
-          >
-            {current.title || "Open job"}
-          </button>
-        ) : (
-          <p className="mt-4 text-base font-semibold text-slate-800">
-            {current.title}
+        <div className="bg-blue-600 px-6 py-4 text-white">
+          <p className="text-2xl font-bold">
+            {current.actor_name ? `${current.actor_name} mentioned you` : "You were mentioned"}
           </p>
-        )}
-        <div className="mt-5 flex items-center justify-between gap-2">
-          <span className="text-xs text-slate-400">
-            {queue.length > 1 ? `1 of ${queue.length}` : ""}
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={keepUnread}
-              className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
-            >
-              Keep unread
-            </button>
-            <button
-              type="button"
-              onClick={dismiss}
-              className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
-            >
-              Mark read
-            </button>
+          {current.title ? (
+            <p className="mt-1 text-base font-medium text-blue-100">Job {current.title}</p>
+          ) : null}
+        </div>
+        <div className="px-6 py-5">
+          <p
+            id="mention-popup-title"
+            className="max-h-[40vh] overflow-y-auto whitespace-pre-wrap text-lg leading-relaxed text-slate-900"
+          >
+            {current.body?.trim() || "You were mentioned in a note."}
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-sm text-slate-500">
+              {queue.length > 1 ? `1 of ${queue.length}` : ""}
+            </span>
+            <div className="flex flex-wrap gap-3">
+              {current.order_id ? (
+                <button
+                  type="button"
+                  onClick={openJob}
+                  className="rounded-lg border border-blue-300 px-4 py-2.5 text-base font-semibold text-blue-700 hover:bg-blue-50"
+                >
+                  Seen — open job
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={dismiss}
+                autoFocus
+                className="rounded-lg bg-blue-600 px-6 py-2.5 text-base font-bold text-white hover:bg-blue-700"
+              >
+                Seen
+              </button>
+            </div>
           </div>
         </div>
       </div>
