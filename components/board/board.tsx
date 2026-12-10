@@ -928,7 +928,9 @@ export function Board({
     if (activeTimer.quickCheck?.orderId === orderId) return false;
     const o = (searchResults ?? orders).find((x) => x.id === orderId);
     const inPrepress = isPrepressColumnName(columnsById.get(o?.column_id ?? "")?.name ?? "");
-    if (!prepressRole && !inPrepress) return false;
+    // Only Prepress-column cards get the Start prompt (Quick check is gone, 2026-12-10). Other cards open as usual —
+    // their files stay locked for Prepress until he starts a job (PrepressFilesLock in the card).
+    if (!inPrepress) return false;
     const mine = activeTimer.forOrder(orderId, "prepress");
     return !(mine && mine.running);
   }
@@ -4512,11 +4514,6 @@ export function Board({
                 onStart={() => {
                   close();
                   void activeTimer.start(ask.orderId, "prepress").catch((e) => alert(e instanceof Error ? e.message : String(e)));
-                  openOrderDetailNow(ask.orderId, ask.tab);
-                }}
-                onQuick={() => {
-                  close();
-                  void activeTimer.startQuickCheck(ask.orderId, o?.title ?? null).catch((e) => alert(e instanceof Error ? e.message : String(e)));
                   openOrderDetailNow(ask.orderId, ask.tab);
                 }}
                 onLook={() => {
