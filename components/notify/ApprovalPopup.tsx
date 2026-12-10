@@ -168,6 +168,17 @@ export function ApprovalPopup({
     setError(null);
   }
 
+  // Leaving/reloading the page with this screen open used to strand the card
+  // in Waiting Approval with nothing sent (16039-1 / 16039-3, 2026-12-08/09).
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
   async function saveAndSend() {
     setError(null);
     if (driveLoaded && !hasFinalPdf) {
@@ -178,6 +189,11 @@ export function ApprovalPopup({
 
     const dest = companyContacts.destinations;
     const extraCc = wantEmail ? parseEmailList(ccEmails).valid : [];
+
+    if (isManual && !staffNote.trim()) {
+      setError("Type why this approval is handled manually (e.g. \"sent proof by text from my phone\").");
+      return;
+    }
 
     if (!isManual) {
       const channel = channelFromSelection(selected);
@@ -406,8 +422,9 @@ export function ApprovalPopup({
 
           {isManual ? (
             <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
-              You&apos;ve selected manual follow-up. The card will be tagged as
-              Manual on the board.
+              You&apos;ve selected manual follow-up. Nothing is sent to the
+              customer; the card will be tagged as Manual on the board. Type the
+              reason below.
             </p>
           ) : (
             <>
@@ -537,14 +554,27 @@ export function ApprovalPopup({
 
           <div>
             <Label htmlFor="approval-note">
-              Note for customer{" "}
-              <span className="font-normal text-slate-400">(optional)</span>
+              {isManual ? (
+                <>
+                  Reason for manual follow-up{" "}
+                  <span className="font-normal text-red-500">(required)</span>
+                </>
+              ) : (
+                <>
+                  Note for customer{" "}
+                  <span className="font-normal text-slate-400">(optional)</span>
+                </>
+              )}
             </Label>
             <Textarea
               id="approval-note"
               value={staffNote}
               onChange={(e) => setStaffNote(e.target.value)}
-              placeholder="Anything you'd like the customer to know before approving…"
+              placeholder={
+                isManual
+                  ? "How is the customer getting the proof? e.g. sent by text from my phone"
+                  : "Anything you'd like the customer to know before approving…"
+              }
               rows={3}
             />
           </div>
@@ -568,7 +598,7 @@ export function ApprovalPopup({
             onClick={onClose}
             disabled={loading || dismissing}
           >
-            Cancel
+            Cancel — don&apos;t send
           </Button>
           <Button
             onClick={saveAndSend}
