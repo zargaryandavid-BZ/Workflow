@@ -1,4 +1,5 @@
 import { randomUUID, timingSafeEqual } from "crypto";
+import { webhookLineNeedsDesign } from "@/lib/design-service";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logActivity, resolveColumnForNewJobByProduct } from "@/lib/automation";
 import { isCrmCancelledOrder } from "@/lib/webhook-cancel-order";
@@ -3869,6 +3870,9 @@ interface CreateSingleJobParams {
   sourceChannel?: string | null;
   /** True when the customer has files but hasn't sent them yet. */
   needsCustomerFiles?: boolean;
+  /** A design service is on this line (CRM design_required, website/portal
+   *  DESIGN_* artwork). Stored as specs.need_a_design → card "Design" tag. */
+  needsDesign?: boolean;
 }
 
 /** Resolve the tenant's Missing Info column (for "files coming" design capture). */
@@ -3993,6 +3997,7 @@ async function createSingleWebhookJob(
     initialColumn = null,
     sourceChannel = null,
     needsCustomerFiles = false,
+    needsDesign = false,
   } = params;
 
   const sourceChannelClean = normalizeSourceChannel(sourceChannel);
@@ -4265,6 +4270,10 @@ async function createSingleWebhookJob(
     specs.design_source = designSourceClean;
     specs.intake_v2 = true;
   }
+  // Design service on this line — its own flag so every card (CRM, portal,
+  // website) shows the "Design" tag, even without a "Need a Design" custom
+  // field on the tenant (Hayk 2026-12-09). Additive: only ever set true.
+  if (needsDesign) specs.need_a_design = true;
   // Origin channel of the order (from the CRM lead) — shown as a chip on the card.
   if (sourceChannelClean) {
     specs.source_channel = sourceChannelClean;
@@ -5367,6 +5376,7 @@ export async function createOrderFromWebhook(
         typeof body.initial_column === "string" ? body.initial_column.trim() : null,
       sourceChannel: body.source_channel,
       needsCustomerFiles: body.needs_customer_files === true,
+      needsDesign: webhookLineNeedsDesign(body, item),
     });
 
     nextPosition += 1000;

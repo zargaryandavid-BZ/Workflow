@@ -81,11 +81,12 @@ import { cleanSpecRows } from "@/lib/spec-row-filter";
 import { isRollDirectionField } from "@/lib/roll-direction";
 import { formatPhoneDisplay } from "@/lib/sms-phone";
 import { RollDirectionSelect } from "./roll-direction-select";
-import { NoteHistoryList, type NoteFlagControls } from "./note-history-list";
+import { HiddenNotesToggle, NoteHistoryList, type NoteFlagControls } from "./note-history-list";
 import { isAutomaticNote, noteEntriesWithIds } from "@/lib/note-history";
 import {
   EMPTY_NOTE_FLAGS,
   visibleNoteEntries,
+  hiddenNoteEntries,
   type NoteViewer,
 } from "@/lib/note-visibility";
 import { LabelsPerRollSection } from "./labels-per-roll-section";
@@ -674,6 +675,17 @@ export function OrderFormBody({
       noteViewer ?? { role: null, columnName: null }
     );
   };
+  // Admin-hidden notes, offered back through an inline "Show hidden" toggle.
+  const hiddenNotes = (
+    entries: NoteEntry[] | undefined,
+    thread: "internal" | "production" | "designer"
+  ) =>
+    noteFlagControls?.canManage
+      ? hiddenNoteEntries(noteEntriesWithIds(entries ?? []), thread, noteFlags)
+      : [];
+  const hiddenInternalNotes = hiddenNotes(noteHistory, "internal");
+  const hiddenProductionNotes = hiddenNotes(productionNoteHistory, "production");
+  const hiddenDesignerNotes = hiddenNotes(designerNoteHistory, "designer");
   const visibleInternalNotes = visibleNotes(noteHistory, "internal");
   // Automatic "Placed by …" notes fold away (click to show) — Hayk 2026-11-29.
   const humanInternalNotes = visibleInternalNotes.filter((e) => !isAutomaticNote(e));
@@ -1734,6 +1746,14 @@ export function OrderFormBody({
                 />
               </div>
             ) : null}
+            <HiddenNotesToggle
+              entries={hiddenDesignerNotes}
+              thread="designer"
+              controls={noteFlagControls}
+              hrClassName="border-slate-100"
+              metaClassName="text-slate-500"
+              textClassName="break-words text-slate-900"
+            />
             {!readOnly ? (
               <div>
                 {visibleDesignerNotes.length > 0 ? (
@@ -1799,6 +1819,16 @@ export function OrderFormBody({
                   textClassName="break-all text-slate-900"
                 />
               ) : null}
+
+              <HiddenNotesToggle
+                entries={hiddenProductionNotes}
+                thread="production"
+                controls={noteFlagControls}
+                hrClassName="border-blue-200/80"
+                metaClassName="text-orange-800/70"
+                textClassName="break-all text-slate-900"
+                toggleClassName="text-orange-800/70 hover:text-orange-900"
+              />
 
               {!readOnly ? (
                 <div>
@@ -1919,6 +1949,16 @@ export function OrderFormBody({
               textClassName="break-all text-amber-950"
             />
           ) : null}
+
+          <HiddenNotesToggle
+            entries={hiddenInternalNotes}
+            thread="internal"
+            controls={noteFlagControls}
+            hrClassName="border-amber-200/80"
+            metaClassName="text-amber-800/70"
+            textClassName="break-all text-amber-950"
+            toggleClassName="text-amber-800/70 hover:text-amber-900"
+          />
 
           {autoInternalNotes.length > 0 ? (
             <div className="min-w-0">

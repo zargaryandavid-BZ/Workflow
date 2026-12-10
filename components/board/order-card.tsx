@@ -1,5 +1,6 @@
 "use client";
 
+import { orderNeedsDesign } from "@/lib/design-service";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useResizeTick } from "@/lib/use-resize-tick";
 import { createPortal } from "react-dom";
@@ -647,7 +648,12 @@ export function OrderCard({
 
   const orderQty = cardOrderQty(customFields, fieldValues, order.specs);
   const skuCount = cardSkuCount(order.specs);
-  const needsDesign = order.specs?.need_a_design === true;
+  // Any design service on the job (CRM / portal / website) → "Design" tag.
+  const needDesignField = findOrderFormField(customFields, "Need a Design");
+  const needsDesign = orderNeedsDesign(
+    order.specs as Record<string, unknown> | null | undefined,
+    needDesignField ? fieldValues[needDesignField.id] : undefined
+  );
   const designFee = needsDesign
     ? (typeof order.specs?.design_fee === "number" ? order.specs.design_fee : 0)
     : 0;
@@ -1739,11 +1745,11 @@ export function OrderCard({
               <>
                 <span className="text-slate-300"> · </span>
                 <span
-                  className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[10px] font-semibold bg-orange-100 text-orange-800"
-                  title={designFee > 0 ? `Design fee: $${designFee.toFixed(2)}` : "Design required"}
+                  className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-wide bg-fuchsia-600 text-white"
+                  title={designFee > 0 ? `Design service — fee $${designFee.toFixed(2)}` : "Design service — a designer needs to make the artwork"}
                 >
                   <Pencil className="h-3 w-3" />
-                  Design Required
+                  Design
                 </span>
               </>
             ) : null}

@@ -1,6 +1,7 @@
 "use client";
 
-import { EyeOff, Factory } from "lucide-react";
+import { useState } from "react";
+import { Eye, EyeOff, Factory } from "lucide-react";
 import type { NoteEntryWithId } from "@/lib/note-history";
 import {
   noteFlagKey,
@@ -42,6 +43,7 @@ export function NoteHistoryList({
   hrClassName,
   metaClassName,
   textClassName,
+  hiddenMode = false,
 }: {
   entries: NoteEntryWithId[];
   thread: NoteThread;
@@ -49,6 +51,8 @@ export function NoteHistoryList({
   hrClassName: string;
   metaClassName: string;
   textClassName: string;
+  /** Entries are admin-hidden notes: show an "Unhide" button instead. */
+  hiddenMode?: boolean;
 }) {
   if (entries.length === 0) return null;
   const production = new Set(controls?.flags.production ?? []);
@@ -74,7 +78,18 @@ export function NoteHistoryList({
                   </span>
                 ) : null}
               </p>
-              {controls?.canManage ? (
+              {controls?.canManage && hiddenMode ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => controls.onAction(thread, entry.id, "unhide")}
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  title="Show this note on the card again"
+                >
+                  <Eye className="h-3 w-3" aria-hidden />
+                  Unhide
+                </button>
+              ) : controls?.canManage ? (
                 <div className="flex shrink-0 items-center gap-1 opacity-60 transition-opacity group-hover/note:opacity-100">
                   {thread !== "production" ? (
                     <button
@@ -120,6 +135,67 @@ export function NoteHistoryList({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Inline "Show N hidden notes" toggle under a note list (admins). Hidden notes
+ * are only flagged, never deleted — this puts them back in view right where
+ * they were hidden, with Unhide on each. Hayk 2026-12-09: hiding must be
+ * reversible from the card itself, not only from the panel at the bottom.
+ */
+export function HiddenNotesToggle({
+  entries,
+  thread,
+  controls,
+  hrClassName,
+  metaClassName,
+  textClassName,
+  toggleClassName,
+}: {
+  entries: NoteEntryWithId[];
+  thread: NoteThread;
+  controls?: NoteFlagControls;
+  hrClassName: string;
+  metaClassName: string;
+  textClassName: string;
+  toggleClassName?: string;
+}) {
+  const [show, setShow] = useState(false);
+  if (!controls?.canManage || entries.length === 0) return null;
+  const n = entries.length;
+  return (
+    <div className="min-w-0">
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        aria-expanded={show}
+        className={cn(
+          "inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 hover:underline",
+          toggleClassName
+        )}
+      >
+        {show ? (
+          <EyeOff className="h-3 w-3" aria-hidden />
+        ) : (
+          <Eye className="h-3 w-3" aria-hidden />
+        )}
+        {show ? "Hide" : "Show"} {n} hidden {n === 1 ? "note" : "notes"}
+      </button>
+      {show ? (
+        <div className="mt-1.5 rounded-md border border-dashed border-slate-300 bg-white/60 p-2 opacity-80">
+          <NoteHistoryList
+            entries={entries}
+            thread={thread}
+            controls={controls}
+            hrClassName={hrClassName}
+            metaClassName={metaClassName}
+            textClassName={textClassName}
+            hiddenMode
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
