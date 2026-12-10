@@ -408,7 +408,7 @@ export function Column({
         )}
         style={column.color ? { borderTopColor: column.color } : undefined}
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {column.color ? (
               <span
@@ -417,7 +417,7 @@ export function Column({
               />
             ) : null}
             <span
-              className="truncate text-sm font-semibold text-slate-700"
+              className="break-words text-sm font-semibold leading-tight text-slate-700"
               title={column.name}
             >
               {column.name}
@@ -426,7 +426,48 @@ export function Column({
               {displayCount}
             </span>
           </div>
-          <div className="flex items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5">
+            {isFirst ? (
+              <button
+                onClick={() => onAdd(column.id)}
+                className="rounded p-1 text-slate-500 hover:bg-white hover:text-slate-700"
+                aria-label="Add order"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {column.image_url ? (
+          <Image
+            src={column.image_url}
+            alt=""
+            width={352}
+            height={96}
+            className="mt-2 h-20 w-full rounded-md object-cover"
+            unoptimized
+          />
+        ) : null}
+
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-medium text-slate-500">
+          <div className="flex items-center gap-x-3">
+          <span
+            className="inline-flex items-center gap-0.5"
+            title="Roles that can drop orders into this stage"
+          >
+            <ArrowDownToLine className="h-3 w-3" />
+            {dropLabel(column.drop_in_roles)}
+          </span>
+          <span
+            className="inline-flex items-center gap-0.5"
+            title="Roles that can take orders out of this stage"
+          >
+            <ArrowUpFromLine className="h-3 w-3" />
+            {dropLabel(column.drop_out_roles)}
+          </span>
+          </div>
+          <div className="ml-auto flex items-center gap-0.5">
             <label className="sr-only" htmlFor={`col-sort-${column.id}`}>
               Sort {column.name}
             </label>
@@ -492,44 +533,7 @@ export function Column({
                 <RefreshCw className="h-3.5 w-3.5" />
               </button>
             ) : null}
-            {isFirst ? (
-              <button
-                onClick={() => onAdd(column.id)}
-                className="rounded p-1 text-slate-500 hover:bg-white hover:text-slate-700"
-                aria-label="Add order"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            ) : null}
           </div>
-        </div>
-
-        {column.image_url ? (
-          <Image
-            src={column.image_url}
-            alt=""
-            width={352}
-            height={96}
-            className="mt-2 h-20 w-full rounded-md object-cover"
-            unoptimized
-          />
-        ) : null}
-
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] font-medium text-slate-500">
-          <span
-            className="inline-flex items-center gap-0.5"
-            title="Roles that can drop orders into this stage"
-          >
-            <ArrowDownToLine className="h-3 w-3" />
-            {dropLabel(column.drop_in_roles)}
-          </span>
-          <span
-            className="inline-flex items-center gap-0.5"
-            title="Roles that can take orders out of this stage"
-          >
-            <ArrowUpFromLine className="h-3 w-3" />
-            {dropLabel(column.drop_out_roles)}
-          </span>
         </div>
       </div>
 
