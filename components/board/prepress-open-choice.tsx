@@ -6,7 +6,9 @@ import { useActiveTimer } from "@/components/time/active-timer-context";
 import { formatDuration } from "@/lib/time-tracking";
 
 /**
- * Prepress opens a card → "Start working on it" or "Quick check" (Hayk 2026-11-30).
+ * Prepress opens a card → "Start working on it" (Hayk 2026-11-30). Quick check removed 2026-12-10 (same as Pulse):
+ * Start is the only way into a Prepress job; files stay locked until his timer runs (PrepressFilesLock).
+ * Not his job? He pauses after. The old Quick check notes below describe the bar that may still be open.
  * Start runs the Prepress timer (the job he was on pauses by itself). Quick check is for
  * "someone came and asked about this job": the job he was on pauses, the look is timed and
  * logged as "Quick check", and closing the card (or Back) puts him back on his job.
@@ -26,7 +28,7 @@ export function PrepressOpenChoice({
   canJustLook: boolean;
   runningTitle: string | null;
   onStart: () => void;
-  onQuick: () => void;
+  onQuick?: () => void;
   onLook: () => void;
   onCancel: () => void;
 }) {
@@ -61,19 +63,6 @@ export function PrepressOpenChoice({
             </span>
           </button>
         ) : null}
-        <button
-          type="button"
-          onClick={onQuick}
-          className="flex w-full items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-left text-blue-800 hover:bg-blue-100"
-        >
-          <Search className="mt-0.5 h-4 w-4" />
-          <span>
-            <span className="block text-sm font-semibold">Quick check</span>
-            <span className="block text-xs text-blue-600">
-              Someone asked about it{runningTitle ? " — you go back to your job when you close it" : " — logged as a quick check"}
-            </span>
-          </span>
-        </button>
         {canJustLook ? (
           <button
             type="button"

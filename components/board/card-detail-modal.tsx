@@ -29,6 +29,8 @@ import { Badge } from "@/components/ui/badge";
 import { ApprovalTab } from "./approval-tab";
 import { HistoryTab } from "./history-tab";
 import { CustomerReferenceFiles } from "./customer-reference-files";
+import { PrepressFilesLock } from "./prepress-files-lock";
+import { useActiveTimer } from "@/components/time/active-timer-context";
 import {
   isCustomerReferenceResponseActivity,
   parseReferenceFilesMeta,
@@ -487,6 +489,7 @@ export function CardDetailModal({
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [downloadingArchive, setDownloadingArchive] = useState(false);
+  const prepressTimerHere = useActiveTimer().forOrder(orderId ?? "", "prepress");
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const [archiveMessage, setArchiveMessage] = useState<string | null>(null);
   const [orderNumberCopied, setOrderNumberCopied] = useState(false);
@@ -2194,6 +2197,10 @@ export function CardDetailModal({
     );
   }
 
+  // Prepress: files stay locked until his Prepress timer runs on this job (Hayk 2026-12-10, same as Pulse).
+  const filesLocked =
+    (role === "prepress" || role === "preprod_owner") && !prepressTimerHere?.running;
+
   return (
     <>
     <CardWorkingPrompt orderId={orderId} open={open} />
@@ -2368,7 +2375,7 @@ export function CardDetailModal({
                 type="button"
                 onClick={() => void downloadArchive()}
                 disabled={
-                  loading || saving || removing || archiving || downloadingArchive
+                  loading || saving || removing || archiving || downloadingArchive || filesLocked
                 }
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                 title="Download ZIP with order data, history, and files"
@@ -2468,6 +2475,7 @@ export function CardDetailModal({
         </>
       }
     >
+      <PrepressFilesLock locked={filesLocked}>
       {loading || !data ? (
         <div className="flex h-40 items-center justify-center text-slate-400">
           <Loader2 className="h-5 w-5 animate-spin" />
@@ -3585,6 +3593,7 @@ export function CardDetailModal({
           )}
         </>
       )}
+      </PrepressFilesLock>
     </Modal>
 
     {confirmUnsaved ? (
