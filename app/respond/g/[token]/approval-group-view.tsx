@@ -159,6 +159,9 @@ export function ApprovalGroupView({
   const selected = items.find((i) => i.summary.orderId === selectedId) ?? null;
   const selectedReview = selected?.proof ? (
     <OrderReview
+      // One instance per part: OrderReview seeds its SKU/PDF state from props,
+      // so switching parts in the left panel must remount it (ORD-2026-16057).
+      key={`review-${selected.summary.orderId}`}
       token={selected.proof.token}
       heading={selected.proof.heading}
       rows={selected.proof.rows}
@@ -291,7 +294,7 @@ export function ApprovalGroupView({
             ) : selected.summary.status === "waiting" &&
               selected.summary.notificationToken ? (
               <RespondForm
-                key={selected.summary.notificationToken}
+                key={`${selected.summary.orderId}:${selected.summary.notificationToken}`}
                 token={selected.summary.notificationToken}
                 type="customer_approval"
                 productLabel={selected.productLabel}
@@ -311,6 +314,7 @@ export function ApprovalGroupView({
               />
             ) : (
               <RespondedGroupItem
+                key={`done-${selected.summary.orderId}`}
                 status={selected.summary.status}
                 customerNote={selected.summary.customerNote}
                 skus={selected.approvalSkus}
