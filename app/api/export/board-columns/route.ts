@@ -171,17 +171,36 @@ export async function GET(request: NextRequest) {
     ((columns ?? []) as ColumnRow[]).map((c) => [c.id, c])
   );
 
+  // Optional (additive): ?column_names=Prepress,In Production — only cards in
+  // those columns (Pulse reads just its three columns; the full board was ~5 s).
+  // Without the param the export is unchanged. Unknown names match nothing.
+  const wantNames = (request.nextUrl.searchParams.get("column_names") ?? "")
+    .split(",")
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean);
+  const onlyColumnIds = wantNames.length
+    ? ((columns ?? []) as ColumnRow[])
+        .filter((c) => wantNames.includes(String(c.name ?? "").trim().toLowerCase()))
+        .map((c) => c.id)
+    : null;
+
+  const baseOrders = () =>
+    adminClient
+      .from("orders")
+      .select("id, title, column_id, position, updated_at, created_at, due_date, last_moved_at, specs", {
+        count: "exact",
+      })
+      .eq("tenant_id", tenantId)
+      .is("removed_at", null);
+
   const {
     data: orders,
     error: ordersError,
     count,
-  } = await adminClient
-    .from("orders")
-    .select("id, title, column_id, position, updated_at, created_at, due_date, last_moved_at, specs", {
-      count: "exact",
-    })
-    .eq("tenant_id", tenantId)
-    .is("removed_at", null)
+  } = await (onlyColumnIds
+    ? baseOrders().in("column_id", onlyColumnIds.length ? onlyColumnIds : ["00000000-0000-0000-0000-000000000000"])
+    : baseOrders()
+  )
     .order("column_id", { ascending: true })
     .order("position", { ascending: true })
     // Tie-breaker: many cards share a position inside a column, so without a
