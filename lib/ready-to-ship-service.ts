@@ -5,7 +5,6 @@ import {
   loadOrderExportData,
 } from "@/lib/button-automation-order-data";
 import { logActivity } from "@/lib/automation";
-import { setOrderShippingCovered, specsHaveShippingCovered } from "@/lib/shipping-covered";
 import { addOrderTag } from "@/lib/order-tags";
 import {
   ensureShippingRequestForSend,
@@ -197,8 +196,6 @@ export async function readyToShipCheck(
     partLocations,
     groupParts,
     previousNotificationDate: latest,
-    /** "Shipping on us" already turned on for this card (lib/shipping-covered). */
-    shippingCovered: specsHaveShippingCovered(order.specs),
   });
 }
 
@@ -250,8 +247,6 @@ export type ReadyToShipSendBody = {
   toPhone?: string;
   subject?: string;
   messageBody?: string;
-  /** "Shipping on us" — Bazaar pays; customer link only asks for the address. Staff only. */
-  shippingCovered?: boolean;
 };
 
 /** POST: save boxes, create the shipping link, notify the customer. */
@@ -321,28 +316,6 @@ export async function readyToShipSend(
       { error: "Customer email or phone number is required." },
       { status: 422 }
     );
-  }
-
-  // "Shipping on us": saved on the card before the link goes out, so the
-  // customer page reads it. Logged-in staff only (never the kiosk endpoint).
-  if (!ctx.publicMode && typeof body.shippingCovered === "boolean" && !pickupOnly) {
-    const covered = await setOrderShippingCovered(supabase, {
-      orderId,
-      tenantId,
-      covered: body.shippingCovered,
-    });
-    if (!covered.ok) {
-      return NextResponse.json({ error: covered.error }, { status: covered.status });
-    }
-    if (body.shippingCovered) {
-      await logActivity(supabase, {
-        tenantId,
-        orderId,
-        actor: ctx.userId,
-        action: "shipping_covered",
-        metadata: { covered: true, source: "ready_to_ship" },
-      });
-    }
   }
 
   const ensured = await ensureShippingRequestForSend(supabase, {

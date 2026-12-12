@@ -38,6 +38,7 @@ import {
 import { MissingInfoTab } from "./missing-info-tab";
 import { ShippingTab } from "./shipping-tab";
 import { specsHaveShippingCovered } from "@/lib/shipping-covered";
+import { ShippingOnUsSwitch } from "./shipping-covered-panel";
 import { ButtonAutomationBar } from "./button-automation-bar";
 import { FastActionButtonBar } from "./fast-action-button-bar";
 import { isWaitingApprovalColumn } from "@/lib/waiting-approval-column";
@@ -2666,6 +2667,31 @@ export function CardDetailModal({
               onError={(msg) => setSaveError(msg)}
             />
             </>
+          ) : null}
+
+          {tab === "details" && data && !isViewOnly ? (
+            <ShippingOnUsSwitch
+              key={data.order.id}
+              orderId={data.order.id}
+              covered={specsHaveShippingCovered(data.order.specs)}
+              onChanged={(covered) => {
+                setData((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        order: {
+                          ...prev.order,
+                          specs: {
+                            ...((prev.order.specs ?? {}) as Record<string, unknown>),
+                            shipping_covered_by_bazaar: covered,
+                          },
+                        },
+                      }
+                    : prev
+                );
+                onChanged();
+              }}
+            />
           ) : null}
 
           {tab === "details" && data ? (

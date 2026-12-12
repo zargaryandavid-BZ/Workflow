@@ -4,7 +4,7 @@ import type { FedExRateOption } from "./types.ts";
  * "Shipping on us" (Hayk 2026-12-11): free reprints, comps, remakes, or any
  * order where Bazaar pays for shipping.
  *
- * - Staff turn it on per order (Ready-to-ship popup or the card's Shipping
+ * - Staff turn it on per order (switch on the card at any stage, or the card's Shipping
  *   tab); CRM / portal / website can also send `shipping_covered_by_bazaar`
  *   on the order webhook. Saved on the card as
  *   `orders.specs.shipping_covered_by_bazaar = true`.
