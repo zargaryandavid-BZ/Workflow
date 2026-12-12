@@ -23,6 +23,8 @@ import {
 } from "@/lib/client-fedex";
 import { fedexTrackingUrl } from "@/lib/fedex-tracking";
 import { isCustomerOwnLabelSelection } from "@/lib/customer-own-label";
+import { isShippingCoveredAwaitingPick } from "@/lib/shipping-covered";
+import { ShippingCoveredPanel } from "./shipping-covered-panel";
 
 interface ShippingTabProps {
   shippingRequest: ShippingRequest;
@@ -31,6 +33,8 @@ interface ShippingTabProps {
   clientFedexAccount?: string | null;
   onStaffNotesSaved?: (notes: string | null) => void;
   onShippingRequestUpdated?: (next: ShippingRequest) => void;
+  /** "Shipping on us" saved on the card (orders.specs.shipping_covered_by_bazaar). */
+  shippingCovered?: boolean;
 }
 
 function formatMoney(amount: number | null | undefined, currency?: string) {
@@ -155,6 +159,7 @@ export function ShippingTab({
   clientFedexAccount = null,
   onStaffNotesSaved,
   onShippingRequestUpdated,
+  shippingCovered = false,
 }: ShippingTabProps) {
   const [addressCopied, setAddressCopied] = useState(false);
   const [portalCopied, setPortalCopied] = useState(false);
@@ -352,8 +357,17 @@ export function ShippingTab({
     ? fedexTrackingUrl(shippingRequest.fedex_tracking_number)
     : null;
 
+  const coveredAwaitingPick = isShippingCoveredAwaitingPick(rate);
+
   return (
     <div className="space-y-4 py-1">
+      <ShippingCoveredPanel
+        orderId={orderId}
+        shippingRequest={shippingRequest}
+        initialCovered={shippingCovered || coveredAwaitingPick}
+        onShippingRequestUpdated={onShippingRequestUpdated}
+      />
+
       {clientAccountOnResponse ? (
         <section className="rounded-xl border border-purple-200 bg-purple-50 p-4">
           <div className="mb-1 flex items-center gap-2">
@@ -738,6 +752,10 @@ export function ShippingTab({
                     )}
                     Download FedEx label
                   </button>
+                ) : coveredAwaitingPick ? (
+                  <p className="text-xs text-sky-800">
+                    Shipping on us — pick the FedEx option above to buy the label.
+                  </p>
                 ) : (
                   <button
                     type="button"

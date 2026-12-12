@@ -496,6 +496,12 @@ export function describeActivity(log: ActivityLog): string {
           return "Automatic files request";
       }
     }
+    case "shipping_covered":
+      return meta.covered === false
+        ? "Shipping on us turned off — customer pays shipping"
+        : meta.service
+          ? `Shipping on us: staff picked ${String(meta.service)} (billed to our FedEx account)`
+          : "Shipping on us turned on — customer only enters their address";
     case "hold_reason": {
       const reason = meta.reason as string | undefined;
       const col = (meta.columnName as string | undefined) ?? "";

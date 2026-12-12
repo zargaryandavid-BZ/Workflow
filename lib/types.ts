@@ -820,6 +820,8 @@ export interface FedExRateOption {
   clientAccountNumber?: string | null;
   /** Free Ground on a website order over $500 — shown as FREE, no payment. */
   freeShipping?: boolean;
+  /** Bazaar pays this shipment (lib/shipping-covered.ts) — customer charged $0. */
+  shippingCovered?: boolean;
   /** FedEx service to print when charges are billed to the customer account. */
   clientServiceType?: string | null;
   /** Customer sends their own shipping label (see lib/customer-own-label.ts). */

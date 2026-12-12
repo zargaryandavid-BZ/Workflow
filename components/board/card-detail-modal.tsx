@@ -37,6 +37,8 @@ import {
 } from "@/lib/customer-references";
 import { MissingInfoTab } from "./missing-info-tab";
 import { ShippingTab } from "./shipping-tab";
+import { specsHaveShippingCovered } from "@/lib/shipping-covered";
+import { ShippingOnUsSwitch } from "./shipping-covered-panel";
 import { ButtonAutomationBar } from "./button-automation-bar";
 import { FastActionButtonBar } from "./fast-action-button-bar";
 import { isWaitingApprovalColumn } from "@/lib/waiting-approval-column";
@@ -2667,6 +2669,31 @@ export function CardDetailModal({
             </>
           ) : null}
 
+          {tab === "details" && data && !isViewOnly ? (
+            <ShippingOnUsSwitch
+              key={data.order.id}
+              orderId={data.order.id}
+              covered={specsHaveShippingCovered(data.order.specs)}
+              onChanged={(covered) => {
+                setData((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        order: {
+                          ...prev.order,
+                          specs: {
+                            ...((prev.order.specs ?? {}) as Record<string, unknown>),
+                            shipping_covered_by_bazaar: covered,
+                          },
+                        },
+                      }
+                    : prev
+                );
+                onChanged();
+              }}
+            />
+          ) : null}
+
           {tab === "details" && data ? (
             <div className="mb-3">
               <DesignReferenceBlock specs={data.order.specs} />
@@ -2755,6 +2782,7 @@ export function CardDetailModal({
               clientFedexAccount={
                 data.order.customer?.fedex_account_number ?? null
               }
+              shippingCovered={specsHaveShippingCovered(data.order.specs)}
               onStaffNotesSaved={(notes) => {
                 setData((prev) =>
                   prev?.shippingRequest

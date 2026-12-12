@@ -31,6 +31,7 @@ import type {
   ShippingDeliveryAddress,
 } from "@/lib/types";
 import { pickupCodeFromSpecs } from "@/lib/pickup-code";
+import { orderHasShippingCovered } from "@/lib/shipping-covered";
 
 interface ShippingRpcRow {
   shipping_request_id: string;
@@ -306,10 +307,11 @@ export default async function ShippingPortalPage({
       ? query.session_id
       : null;
 
-  const [artwork, customerFallbacks, clientLabelReady] = await Promise.all([
+  const [artwork, customerFallbacks, clientLabelReady, shippingCovered] = await Promise.all([
     artworkForOrder(row.order_id),
     customerFallbacksForOrder(row.order_id),
     clientLabelReadyForRequest(row.shipping_request_id),
+    orderHasShippingCovered(createAdminClient(), row.order_id),
   ]);
 
   const orderDetailRows = buildRespondOrderRows(
@@ -349,6 +351,7 @@ export default async function ShippingPortalPage({
     clientLabelReady,
     mainImageUrl: artwork.mainImageUrl,
     skuArtworks: artwork.skuPictures,
+    shippingCovered,
   };
 
   return (
