@@ -594,6 +594,8 @@ export interface WebhookOrderPayload extends WebhookDesignerInput, WebhookOwnerI
   is_key_account?: boolean;
   /** Bazaar website order over $500 — FedEx Ground is free on the shipping link (Hayk 2026-11-08). */
   free_ground_shipping?: boolean;
+  /** "Shipping on us" — Bazaar pays; the customer shipping link only asks for the address (lib/shipping-covered). */
+  shipping_covered_by_bazaar?: boolean;
   /**
    * Rush / attention job. When true, the card shows the rush (attention)
    * triangle and the Rush Order tag is applied if no other tag is set.
@@ -3784,6 +3786,7 @@ interface CreateSingleJobParams {
   isKeyAccount?: boolean;
   /** Website order over $500: Ground shipping is free (shipping link shows $0). */
   freeGroundShipping?: boolean;
+  shippingCoveredByBazaar?: boolean;
   /** CRM rush / attention job — triangle icon + Rush Order tag. */
   isRush?: boolean;
   /**
@@ -3961,6 +3964,7 @@ async function createSingleWebhookJob(
     ownerId,
     isKeyAccount,
     freeGroundShipping,
+    shippingCoveredByBazaar,
     isRush,
     isReorder = false,
     reorderOfOrderNumber = null,
@@ -4294,6 +4298,7 @@ async function createSingleWebhookJob(
   }
   if (isKeyAccount) specs.is_key_account = true;
   if (freeGroundShipping) specs.free_ground_shipping = true;
+  if (shippingCoveredByBazaar) specs.shipping_covered_by_bazaar = true;
   if (isRush) specs.rush = true;
   if (typeof crmCustomerId === "string" && crmCustomerId.trim()) {
     specs.crm_customer_id = crmCustomerId.trim();
@@ -5313,6 +5318,7 @@ export async function createOrderFromWebhook(
       orderContact: customerInfo.orderContact,
       isKeyAccount: body.is_key_account === true,
       freeGroundShipping: body.free_ground_shipping === true,
+      shippingCoveredByBazaar: body.shipping_covered_by_bazaar === true,
       crmCustomerId: crmCustomerId ?? "",
       crmOrderId: crmOrderId ?? "",
       isRush,

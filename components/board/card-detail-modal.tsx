@@ -37,6 +37,7 @@ import {
 } from "@/lib/customer-references";
 import { MissingInfoTab } from "./missing-info-tab";
 import { ShippingTab } from "./shipping-tab";
+import { specsHaveShippingCovered } from "@/lib/shipping-covered";
 import { ButtonAutomationBar } from "./button-automation-bar";
 import { FastActionButtonBar } from "./fast-action-button-bar";
 import { isWaitingApprovalColumn } from "@/lib/waiting-approval-column";
@@ -2755,6 +2756,7 @@ export function CardDetailModal({
               clientFedexAccount={
                 data.order.customer?.fedex_account_number ?? null
               }
+              shippingCovered={specsHaveShippingCovered(data.order.specs)}
               onStaffNotesSaved={(notes) => {
                 setData((prev) =>
                   prev?.shippingRequest

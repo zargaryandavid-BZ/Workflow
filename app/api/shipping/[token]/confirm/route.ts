@@ -8,6 +8,7 @@ import {
 } from "@/lib/client-fedex";
 import { completeShippingResponse } from "@/lib/shipping-confirm";
 import { isFreeGroundEligibleRate, orderHasFreeGround } from "@/lib/free-ground";
+import { orderHasShippingCovered, shippingCoveredSelection } from "@/lib/shipping-covered";
 import { normalizeDeliveryAddress } from "@/lib/shipping-address";
 import { dollarsToCents } from "@/lib/shipping-markup";
 import {
@@ -83,8 +84,19 @@ export async function POST(
   if (freeGround && body.fedexSelection) {
     body.fedexSelection = { ...body.fedexSelection, totalCharge: 0, freeShipping: true };
   }
+  // "Shipping on us" (lib/shipping-covered): read from the order card, never
+  // trusted from the browser. The customer only gives an address; staff pick
+  // the FedEx service on the card, so nothing is charged or booked here.
+  const shippingCovered =
+    body.choice === "delivery" &&
+    !isClientFedExSelection(body.fedexSelection) &&
+    (await orderHasShippingCovered(admin, shipReq.order_id));
+  if (shippingCovered) {
+    body.fedexSelection = shippingCoveredSelection();
+  }
   const paymentRequired =
     !freeGround &&
+    !shippingCovered &&
     (body.choice === "delivery" || body.choice === "curri") &&
     Boolean(body.fedexSelection?.serviceType) &&
     !isClientFedExSelection(body.fedexSelection) &&

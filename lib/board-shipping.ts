@@ -1,5 +1,6 @@
 import { isClientFedExSelection } from "@/lib/client-fedex";
 import { isCustomerOwnLabelSelection } from "@/lib/customer-own-label";
+import { isShippingCoveredAwaitingPick } from "@/lib/shipping-covered";
 import type {
   FedExRateOption,
   ShippingClientChoice,
@@ -169,6 +170,14 @@ export function boardShippingSignFromRequest(row: {
         choice: "delivery",
         label: "Curri",
         title: `Client chose Curri · ${name}`,
+      };
+    }
+    if (isShippingCoveredAwaitingPick(row.fedex_selection)) {
+      return {
+        kind: "delivery",
+        choice: "delivery",
+        label: "On us · pick FedEx",
+        title: "Shipping on us — customer sent their address. Open the Shipping tab and pick the FedEx option.",
       };
     }
     if (isCustomerOwnLabelSelection(row.fedex_selection)) {

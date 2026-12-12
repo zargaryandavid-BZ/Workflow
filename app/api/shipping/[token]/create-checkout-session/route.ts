@@ -5,6 +5,7 @@ import { normalizeDeliveryAddress } from "@/lib/shipping-address";
 import { serverPricedSelection } from "@/lib/shipping-quote.server";
 import { isClientFedExSelection } from "@/lib/client-fedex";
 import { orderHasFreeGround } from "@/lib/free-ground";
+import { orderHasShippingCovered } from "@/lib/shipping-covered";
 import {
   isShippingChoiceOffered,
   isStripeConfiguredFromSettings,
@@ -80,6 +81,13 @@ export async function POST(
     return NextResponse.json(
       { error: "This shipping request was already confirmed." },
       { status: 409 }
+    );
+  }
+
+  if (await orderHasShippingCovered(admin, shipReq.order_id)) {
+    return NextResponse.json(
+      { error: "Your shipping is covered — no payment needed. Just confirm your address." },
+      { status: 422 }
     );
   }
 

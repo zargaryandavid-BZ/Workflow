@@ -73,6 +73,8 @@ export interface ShippingPortalData {
   mainImageUrl?: string | null;
   /** One main gallery picture per SKU (Artwork section). */
   skuArtworks?: { sku_id: string; sku_name: string; url: string }[];
+  /** "Shipping on us" (lib/shipping-covered): only ask for the address. */
+  shippingCovered?: boolean;
 }
 
 const US_STATES: { code: string; name: string }[] = [
@@ -286,14 +288,17 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
   const offerClientFedex = data.offerFedex;
   // Customer sends their own carrier label (any carrier) — same gate as delivery.
   const offerOwnLabel = data.offerFedex || data.offerCurri;
+  const shippingCovered = data.shippingCovered === true;
   const [step, setStep] = useState<
-    "choose" | "pickup" | "delivery" | "client_fedex" | "own_label" | "uber" | "done"
+    "choose" | "pickup" | "delivery" | "covered" | "client_fedex" | "own_label" | "uber" | "done"
   >(
     data.status === "client_responded" || data.paymentReturnSessionId
       ? data.status === "client_responded"
         ? "done"
         : "delivery"
-      : "choose"
+      : shippingCovered
+        ? "covered"
+        : "choose"
   );
   const [address, setAddress] = useState<ShippingDeliveryAddress>({
     name: data.deliveryAddress?.name ?? "",
@@ -743,6 +748,52 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
     }
   }
 
+  /** Shipping on us: send the address only — the shop picks the FedEx service. */
+  async function confirmCoveredAddress() {
+    setError(null);
+    if (
+      !address.name?.trim() ||
+      !address.phone?.trim() ||
+      !address.street.trim() ||
+      !address.city.trim() ||
+      !address.state.trim() ||
+      !address.zip.trim()
+    ) {
+      setError(
+        "Please fill in customer name, contact number, street, city, state, and ZIP."
+      );
+      return;
+    }
+    setConfirming(true);
+    try {
+      const res = await fetch(`/api/shipping/${data.token}/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ choice: "delivery", deliveryAddress: address }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error ?? "Failed to save your address");
+      }
+      setDoneChoice("delivery");
+      setDoneRate({
+        serviceType: "",
+        serviceName: "Shipping covered by us",
+        totalCharge: 0,
+        currency: "USD",
+        deliveryDate: null,
+        transitDays: null,
+        shippingCovered: true,
+      });
+      setDoneAddress(address);
+      setStep("done");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to confirm");
+    } finally {
+      setConfirming(false);
+    }
+  }
+
   async function confirmDelivery() {
     if (!selectedRate) {
       setError("Select a shipping option.");
@@ -968,12 +1019,12 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
                 </p>
               </button>
             ) : null}
-            {offerDelivery ? (
+            {offerDelivery || shippingCovered ? (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedChoice("delivery");
-                  setStep("delivery");
+                  setStep(shippingCovered ? "covered" : "delivery");
                   setError(null);
                 }}
                 className={cn(
@@ -989,14 +1040,18 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
                     selectedChoice === "delivery" ? "text-black" : "text-sky-700"
                   )}
                 />
-                <p className="font-semibold text-slate-900">FedEx Shipping</p>
+                <p className="font-semibold text-slate-900">
+                  {shippingCovered ? "Ship it to me — covered" : "FedEx Shipping"}
+                </p>
                 {selectedChoice === "delivery" ? (
                   <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-black">
                     Selected
                   </p>
                 ) : null}
                 <p className="mt-1 text-sm text-slate-500">
-                  {data.offerFedex && data.offerCurri
+                  {shippingCovered
+                    ? "Shipping is on us — just enter your address"
+                    : data.offerFedex && data.offerCurri
                     ? "FedEx and Curri rates to your address"
                     : data.offerCurri
                       ? "Curri courier delivery to your address"
@@ -1012,7 +1067,7 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
                 </p>
               </button>
             ) : null}
-            {data.offerUber ? (
+            {data.offerUber && !shippingCovered ? (
               <button
                 type="button"
                 onClick={() => {
@@ -1052,7 +1107,7 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
                 </p>
               </button>
             ) : null}
-            {offerClientFedex ? (
+            {offerClientFedex && !shippingCovered ? (
               <button
                 type="button"
                 onClick={() => {
@@ -1098,7 +1153,7 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
                 </p>
               </button>
             ) : null}
-            {offerOwnLabel ? (
+            {offerOwnLabel && !shippingCovered ? (
               <button
                 type="button"
                 onClick={() => {
@@ -1194,6 +1249,46 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
             ) : null}
             Confirm Self Pickup
           </button>
+        </div>
+      ) : null}
+
+      {step === "covered" ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 px-4 py-3">
+            <p className="text-base font-bold text-emerald-900">
+              Your shipping is covered — on us.
+            </p>
+            <p className="mt-1 text-sm text-emerald-800">
+              Just enter your delivery address. There&apos;s nothing to pay —
+              we&apos;ll ship it and send you the tracking number.
+            </p>
+          </div>
+
+          <DeliveryAddressFields address={address} onChange={editAddress} />
+
+          <button
+            type="button"
+            disabled={confirming}
+            onClick={() => void confirmCoveredAddress()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#1a1f2e] px-4 py-3 text-sm font-bold text-white shadow-md hover:bg-slate-800 disabled:opacity-50"
+          >
+            {confirming ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Confirm my address
+          </button>
+
+          {data.offerPickup ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedChoice("pickup");
+                setStep("pickup");
+                setError(null);
+              }}
+              className="block w-full text-center text-sm font-medium text-slate-600 underline hover:text-slate-900"
+            >
+              Prefer to pick it up instead?
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1501,7 +1596,9 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
                   ? "Curri delivery confirmed"
                   : isClientFedExSelection(doneRate)
                     ? "FedEx with your account confirmed"
-                    : "Shipping preference saved"}
+                    : doneRate?.shippingCovered
+                      ? "Address received — shipping is on us"
+                      : "Shipping preference saved"}
           </p>
           {doneChoice === "pickup" ? (
             <div className="mt-3 text-sm text-emerald-800">
@@ -1539,10 +1636,13 @@ export function ShippingPortalClient({ data }: { data: ShippingPortalData }) {
           ) : doneRate ? (
             <div className="mt-3 space-y-1 text-sm text-emerald-800">
               <p>
-                {isClientFedExSelection(doneRate)
+                {doneRate.shippingCovered && !doneRate.serviceType
+                  ? "We'll ship your order at no charge and send you tracking."
+                  : isClientFedExSelection(doneRate)
                   ? `${doneRate.serviceName} billed to your account ${maskFedExAccountNumber(doneRate.clientAccountNumber ?? "")}`
                   : doneRate.serviceName}
                 {!isClientFedExSelection(doneRate) &&
+                !(doneRate.shippingCovered && !doneRate.serviceType) &&
                 doneRate.totalCharge != null
                   ? doneRate.freeShipping
                     ? " · FREE"

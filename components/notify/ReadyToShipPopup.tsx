@@ -67,6 +67,7 @@ interface CheckResult {
   notifyLabel?: string;
   partLocations?: string;
   previousNotificationDate: string | null;
+  shippingCovered?: boolean;
 }
 
 interface BoxDraft {
@@ -171,6 +172,8 @@ export function ReadyToShipPopup({
   const [error, setError] = useState<string | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
   const [fulfillment, setFulfillment] = useState<"choose" | "pickup">("choose");
+  // "Shipping on us" (lib/shipping-covered): null = untouched, keep the card's saved value.
+  const [shippingCovered, setShippingCovered] = useState<boolean | null>(null);
   const {
     locations: pickupLocations,
     selectedId: pickupLocationId,
@@ -494,6 +497,9 @@ export function ReadyToShipPopup({
         dimUnit,
         weightUnit,
         fulfillment,
+        ...(!publicMode && fulfillment === "choose" && shippingCovered !== null
+          ? { shippingCovered }
+          : {}),
         pickup_location_id:
           fulfillment === "pickup" ? pickupLocationId || undefined : undefined,
         subject:
@@ -734,6 +740,34 @@ export function ReadyToShipPopup({
               </span>
             </label>
           </fieldset>
+
+          {fulfillment === "choose" && !publicMode ? (
+            <label
+              className={cn(
+                "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm",
+                (shippingCovered ?? checkResult?.shippingCovered === true)
+                  ? "border-emerald-500 bg-emerald-50"
+                  : "border-slate-200 hover:border-slate-300"
+              )}
+            >
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={shippingCovered ?? checkResult?.shippingCovered === true}
+                onChange={(e) => setShippingCovered(e.target.checked)}
+              />
+              <span>
+                <span className="block font-medium leading-tight text-slate-800">
+                  Shipping on us (Bazaar pays)
+                </span>
+                <span className="block text-xs leading-snug text-slate-500">
+                  Reprint, comp or remake: the customer only enters their
+                  address. You pick the FedEx option on the card&apos;s
+                  Shipping tab and the label goes on our account.
+                </span>
+              </span>
+            </label>
+          ) : null}
 
           {fulfillment === "pickup" ? (
             <PickupLocationPicker
