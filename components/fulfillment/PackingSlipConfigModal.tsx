@@ -42,6 +42,11 @@ interface Props {
   }[];
   totalQty?: number | null;
   qtyPerSku?: number | null;
+  /**
+   * Job card SKU lines + qty. When set, these ARE the slip's SKUs (artwork
+   * from the matching Final Production page); extra PDF pages are ignored.
+   */
+  cardSkuLines?: { name: string; qty: number }[];
   /** Set on the no-login scan page so print does not use the staff API. */
   scanApiBase?: string;
   onClose: () => void;
@@ -80,17 +85,29 @@ function PackingSlipWizard({
   skuImages,
   totalQty,
   qtyPerSku,
+  cardSkuLines,
   scanApiBase,
   onClose,
 }: Props) {
   const skuList = skuImages ?? [];
+  const cardLines = cardSkuLines ?? [];
   const lineQtys = scanSkuLineQtys({
     skus: skuList.map((img) => ({ qty: img.qty })),
     totalQty,
     qtyPerSku,
   });
   const allSkus: SkuSlipConfig[] =
-    skuList.length > 0
+    cardLines.length > 0
+      ? cardLines.map((line, index) => ({
+          // Same ids the server uses: real SKU id, then __pdf_page_N__.
+          skuId: skuList[index]?.sku_id ?? `__pdf_page_${index + 1}__`,
+          skuName: line.name,
+          artworkUrl: skuList[index]?.url ?? null,
+          qty: line.qty,
+          copyQty: line.qty,
+          enabled: true,
+        }))
+      : skuList.length > 0
       ? skuList.map((img, index) => {
           const qty = lineQtys[index] ?? null;
           return {

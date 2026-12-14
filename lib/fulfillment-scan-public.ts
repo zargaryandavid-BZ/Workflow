@@ -23,6 +23,7 @@ import {
   scanDesignerNameFromSpecs,
   scanOwnerNameFromSpecs,
   scanPartLocationsFromMembers,
+  jobCardSkuLines,
   scanQtyPerSkuFromSpecs,
 } from "@/lib/fulfillment-scan-order";
 import { normalizeSkus } from "@/lib/skus";
@@ -230,6 +231,8 @@ export async function lookupFulfillmentScan(
     qty: card.qty,
     final_artwork_sku_count: finalArtworkSkuCount,
     qty_per_sku: qtyPerSku,
+    // Job card SKU lines + qty: what packing slips / box labels must print.
+    card_sku_lines: jobCardSkuLines(normalizeSkus(specs.skus), specs.sku_qty),
     customer,
     thumbnail_url: skuImages[0]?.url ?? null,
     sku_images: skuImages,

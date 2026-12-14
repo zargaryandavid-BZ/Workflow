@@ -423,3 +423,45 @@ export function scanPartLocationsFromMembers(
       "Unknown",
   }));
 }
+
+export type JobCardSkuLine = { name: string; qty: number };
+
+/**
+ * SKU lines exactly as the job card has them — the source of truth for
+ * packing slips / box labels and the Scan SKU Qty. Final Production PDF pages
+ * beyond these lines (bag + label combos, front/back) are artwork only.
+ *
+ * - 2+ SKU rows, each with a qty → those rows (15857-1: 6 × 256).
+ * - 1 row and card `sku_qty` 1 → that row (15453-1: 1 × 500).
+ * - 1 row and card `sku_qty` N > 1 → the row's qty split into N designs
+ *   (15708-1: 3,840 → 2 × 1,920) — only when it divides evenly.
+ * - Otherwise (no qty on a row, or one row with no sku_qty) → [] so callers
+ *   keep the older Final-Production-page behavior.
+ */
+export function jobCardSkuLines(
+  skus: { name?: string | null; qty?: number | null }[],
+  configuredSkuQty?: unknown
+): JobCardSkuLine[] {
+  const rows = skus.map((sku, index) => ({
+    name: (sku.name ?? "").trim() || `SKU ${index + 1}`,
+    qty:
+      typeof sku.qty === "number" && Number.isFinite(sku.qty) && sku.qty > 0
+        ? Math.floor(sku.qty)
+        : 0,
+  }));
+  if (rows.length === 0 || rows.some((row) => row.qty <= 0)) return [];
+  if (rows.length > 1) return rows;
+
+  const configured = Math.floor(Number(configuredSkuQty));
+  if (!Number.isFinite(configured) || configured < 1) return [];
+  if (configured === 1) return rows;
+
+  const designs = Math.min(configured, 200);
+  const { name, qty: total } = rows[0];
+  // Never invent per-SKU quantities the card doesn't support.
+  if (total % designs !== 0) return [];
+  return Array.from({ length: designs }, (_, index) => ({
+    name: `${name} · design ${index + 1}`,
+    qty: total / designs,
+  }));
+}

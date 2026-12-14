@@ -13,6 +13,7 @@ import {
 import { generateSummaryPackingSlipPdf } from "@/lib/packing-slip-summary-pdf";
 import { defaultDeliveryAddress } from "@/lib/shipping-address";
 import type { SkuItem } from "@/lib/skus";
+import { jobCardSkuLines } from "@/lib/fulfillment-scan-order";
 import {
   SENDER_PACKING_SPEC_KEY,
   senderPackingFromSlipBoxes,
@@ -269,7 +270,34 @@ export async function generatePackingSlipPdfFromExport(
 
   let pdfData: OrderExportData;
 
-  if (isMultiPageSingleSku) {
+  // Job card is the source of truth for SKU lines + qty (Scan, slip, labels).
+  // Extra Final Production pages (bag + label combos, front/back) are artwork
+  // only — never extra SKUs with the total split across them.
+  const cardLines = jobCardSkuLines(exportData.skus, specs.sku_qty);
+  const useCardLines =
+    cardLines.length > 0 &&
+    (isMultiPageSingleSku || cardLines.length !== exportData.skus.length);
+
+  if (useCardLines) {
+    const skuRows: OrderExportSkuRow[] = cardLines.map((line, i) => {
+      const id = expandedSkus[i]?.id ?? exportData.skus[i]?.id ?? `__pdf_page_${i + 1}__`;
+      const baseRow = exportData.skuRows[i];
+      const compositeUrl = compositeUrls.get(id);
+      return {
+        id,
+        index: i + 1,
+        name: line.name,
+        qty: line.qty,
+        imageLinks: compositeUrl ? [compositeUrl] : (baseRow?.imageLinks ?? []),
+        imageFiles: baseRow?.imageFiles ?? [],
+      };
+    });
+    pdfData = {
+      ...exportData,
+      skuRows,
+      skus: skuRows.map((r) => ({ id: r.id, name: r.name, qty: r.qty })),
+    };
+  } else if (isMultiPageSingleSku) {
     const baseRow = exportData.skuRows[0]; // the one real SKU row (may have gallery images)
     const galleryImages = baseRow?.imageFiles ?? [];
 

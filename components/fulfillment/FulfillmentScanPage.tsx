@@ -108,6 +108,8 @@ interface OrderResult {
   qty?: number | null;
   final_artwork_sku_count?: number | null;
   qty_per_sku?: number | null;
+  /** Job card SKU lines + qty (source of truth for SKU count / labels). */
+  card_sku_lines?: { name: string; qty: number }[];
   order_number?: string | null;
   main_item_count?: number | null;
   group_parts?: {
@@ -440,10 +442,15 @@ function PinnedSpecTable({
 
   const lineItem = getVal("line item");
   const ttlQty   = getVal("qty") ?? (order.qty != null ? String(order.qty) : "—");
+  const cardLines = order.card_sku_lines ?? [];
+  // Job card wins; Final Production PDF page count only when the card has no
+  // usable SKU lines (bag + label combos have extra pages that aren't SKUs).
   const skuCount =
-    order.final_artwork_sku_count && order.final_artwork_sku_count > 0
-      ? order.final_artwork_sku_count
-      : order.sku_images?.length;
+    cardLines.length > 0
+      ? cardLines.length
+      : order.final_artwork_sku_count && order.final_artwork_sku_count > 0
+        ? order.final_artwork_sku_count
+        : order.sku_images?.length;
   const category = getVal("category");
   const product  = getVal("product");
   const rest     = specsArr.filter(r => !PINNED.includes(r.label.toLowerCase()));
@@ -468,12 +475,20 @@ function PinnedSpecTable({
           : order.qty,
       qtyPerSku: order.qty_per_sku,
     });
-    const lines = images.map((sku, index) => ({
-      id: `${sku.sku_id}-${index}`,
-      label: `SKU ${index + 1}`,
-      name: sku.sku_name.trim(),
-      qty: lineQtys[index] ?? null,
-    }));
+    const lines =
+      cardLines.length > 0
+        ? cardLines.map((line, index) => ({
+            id: `card-${index}`,
+            label: `SKU ${index + 1}`,
+            name: line.name,
+            qty: line.qty,
+          }))
+        : images.map((sku, index) => ({
+            id: `${sku.sku_id}-${index}`,
+            label: `SKU ${index + 1}`,
+            name: sku.sku_name.trim(),
+            qty: lineQtys[index] ?? null,
+          }));
     return (
       <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
         <span className="shrink-0 text-[11px] text-slate-400 md:text-[13px]">
@@ -705,6 +720,7 @@ function ShippingReminderSection({
             skuImages={order.sku_images}
             totalQty={order.qty}
             qtyPerSku={order.qty_per_sku}
+            cardSkuLines={order.card_sku_lines}
           />
         </div>
 
@@ -2104,6 +2120,7 @@ export function FulfillmentScanPage({ columns, initialButtons, tenantName, custo
                     skuImages={order.sku_images}
                     totalQty={order.qty}
                     qtyPerSku={order.qty_per_sku}
+                    cardSkuLines={order.card_sku_lines}
                     scanApiBase={scanApiBase}
                   />
                 ) : (

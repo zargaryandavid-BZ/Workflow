@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildScanCardDisplay,
+  jobCardSkuLines,
   parseScanQuery,
   pickScannedOrder,
   sanitizeScanLookupToken,
@@ -234,5 +235,34 @@ describe("scanQtyPerSkuFromSpecs", () => {
       ),
       null
     );
+  });
+});
+
+describe("jobCardSkuLines (job card is the source of truth)", () => {
+  it("15857-1: 6 card rows × 256 stay 6 lines, even with sku_qty 1", () => {
+    const names = ["THE GRINCH", "LORAX", "THE NUTCRACKER", "HOME ALONE", "FROSTY", "CHARLIE BROWN"];
+    const lines = jobCardSkuLines(names.map((name) => ({ name, qty: 256 })), 1);
+    assert.equal(lines.length, 6);
+    assert.ok(lines.every((l) => l.qty === 256));
+    assert.equal(lines.reduce((s, l) => s + l.qty, 0), 1536);
+  });
+  it("15453-1: one row, sku_qty 1 → 1 × 500", () => {
+    assert.deepEqual(jobCardSkuLines([{ name: "1 Ounce Bag", qty: 500 }], 1), [
+      { name: "1 Ounce Bag", qty: 500 },
+    ]);
+  });
+  it("15708-1: one row 3840, sku_qty 2 → 2 × 1920", () => {
+    assert.deepEqual(
+      jobCardSkuLines([{ name: "4x5 Bag", qty: 3840 }], 2).map((l) => l.qty),
+      [1920, 1920]
+    );
+  });
+  it("an uneven split is not guessed", () => {
+    assert.deepEqual(jobCardSkuLines([{ name: "X", qty: 1001 }], 3), []);
+  });
+  it("no card guidance → [] (old page-based behavior)", () => {
+    assert.deepEqual(jobCardSkuLines([{ name: "X", qty: 500 }], undefined), []);
+    assert.deepEqual(jobCardSkuLines([{ name: "A", qty: 5 }, { name: "B", qty: null }], 2), []);
+    assert.deepEqual(jobCardSkuLines([], 3), []);
   });
 });

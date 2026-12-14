@@ -1,4 +1,5 @@
 import { normalizeSkus } from "./skus.ts";
+import { jobCardSkuLines } from "./fulfillment-scan-order.ts";
 
 export interface ProductionSkuDetail {
   label: string;
@@ -43,6 +44,21 @@ export function productionOrderDetails(
   const productType =
     skus.map((sku) => productTypeFromSkuName(sku.name)).find(Boolean) ??
     fallbackProduct.trim();
+
+  // Job card SKU lines win (same rule as Scan / packing slip / box labels).
+  const cardLines = jobCardSkuLines(skus, specs?.sku_qty);
+  if (cardLines.length > 0) {
+    return {
+      product_type: productType || "—",
+      sku_count: cardLines.length,
+      total_qty: cardLines.reduce((sum, line) => sum + line.qty, 0),
+      sku_details: cardLines.map((line, index) => ({
+        label: `SKU ${index + 1}`,
+        quantity: line.qty,
+        artwork_url: artworkUrls[index] ?? null,
+      })),
+    };
+  }
 
   const aggregateQty =
     skuCount > 0 && totalQty > 0 && totalQty % skuCount === 0

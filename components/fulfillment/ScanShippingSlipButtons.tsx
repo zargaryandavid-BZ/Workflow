@@ -20,6 +20,7 @@ export function ScanShippingSlipButtons({
   skuImages,
   totalQty,
   qtyPerSku,
+  cardSkuLines,
   scanApiBase,
 }: {
   orderId: string;
@@ -34,6 +35,7 @@ export function ScanShippingSlipButtons({
   }[];
   totalQty?: number | null;
   qtyPerSku?: number | null;
+  cardSkuLines?: { name: string; qty: number }[];
   scanApiBase?: string;
 }) {
   const [showModal, setShowModal] = useState(false);
@@ -49,6 +51,7 @@ export function ScanShippingSlipButtons({
             skuImages={skuImages}
             totalQty={totalQty}
             qtyPerSku={qtyPerSku}
+            cardSkuLines={cardSkuLines}
             scanApiBase={scanApiBase}
             onClose={() => setShowModal(false)}
           />
@@ -77,6 +80,7 @@ export function ScanShippingSlipButtons({
           skuImages={skuImages}
           totalQty={totalQty}
           qtyPerSku={qtyPerSku}
+          cardSkuLines={cardSkuLines}
           scanApiBase={scanApiBase}
           onClose={() => setShowModal(false)}
         />
