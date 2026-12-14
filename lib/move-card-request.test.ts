@@ -73,3 +73,15 @@ test("parseMoveCardBody carries the optional note", () => {
   const none = parseMoveCardBody({ order_id: ID, to_column: "Hold" });
   assert.equal(none.ok && none.value.note, undefined);
 });
+
+test("Pulse Packed: In Production / Outsource → Production Completed only", () => {
+  assert.deepEqual(decideIntegrationMove("In Production", "Production Completed"), { allowed: true, already: false });
+  assert.deepEqual(decideIntegrationMove("Outsource", "production completed"), { allowed: true, already: false });
+  assert.deepEqual(decideIntegrationMove("Production Completed", "Production Completed"), { allowed: true, already: true });
+  const fromPrepress = decideIntegrationMove("Prepress", "Production Completed");
+  assert.equal(fromPrepress.allowed === false && fromPrepress.status, 409);
+  const fromShipped = decideIntegrationMove("Shipped Boyd", "Production Completed");
+  assert.equal(fromShipped.allowed === false && fromShipped.status, 409);
+  const elsewhere = decideIntegrationMove("In Production", "Shipped Boyd");
+  assert.equal(elsewhere.allowed === false && elsewhere.status, 403);
+});
