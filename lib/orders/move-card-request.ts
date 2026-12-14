@@ -7,6 +7,10 @@ import { isHoldColumn } from "../hold-column.ts";
 
 export const MOVE_CARD_FROM_COLUMN = "Prepress";
 export const MOVE_CARD_TO_COLUMN = "In Production";
+/** Pulse "Packed" (Dashboard → Packed · Going out): the job is packed and labelled → Production Completed. */
+export const MOVE_CARD_DONE_COLUMN = "Production Completed";
+/** Columns a card may be in when Pulse marks it packed (it is still on the floor in Workflow). */
+export const MOVE_CARD_DONE_FROM_COLUMNS = ["In Production", "Outsource"];
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,6 +76,7 @@ export type IntegrationMoveDecision =
  *   - "Approve to Production":     Prepress → In Production
  *   - "Bring back to Prepress":    In Production → Prepress
  *   - "Send Back" (with a reason): Prepress → Hold
+ *   - "Packed":                    In Production / Outsource → Production Completed
  * (The tenant secret can already read the whole board; it must not be able to shuffle cards anywhere.)
  */
 export function decideIntegrationMove(
@@ -83,11 +88,22 @@ export function decideIntegrationMove(
   const prepress = normalizeColumnName(MOVE_CARD_FROM_COLUMN);
   const production = normalizeColumnName(MOVE_CARD_TO_COLUMN);
   const toHold = isHoldColumn({ name: toName });
+  if (to === normalizeColumnName(MOVE_CARD_DONE_COLUMN)) {
+    if (from === to) return { allowed: true, already: true };
+    if (!MOVE_CARD_DONE_FROM_COLUMNS.map(normalizeColumnName).includes(from)) {
+      return {
+        allowed: false,
+        status: 409,
+        error: `Card is in "${fromName}" — only cards in ${MOVE_CARD_DONE_FROM_COLUMNS.map((c) => `"${c}"`).join(" or ")} can be moved to "${toName}"`,
+      };
+    }
+    return { allowed: true, already: false };
+  }
   if (to !== production && to !== prepress && !toHold) {
     return {
       allowed: false,
       status: 403,
-      error: `Only moves between "${MOVE_CARD_FROM_COLUMN}", "${MOVE_CARD_TO_COLUMN}" and Hold are allowed for this integration`,
+      error: `Only moves between "${MOVE_CARD_FROM_COLUMN}", "${MOVE_CARD_TO_COLUMN}", Hold and "${MOVE_CARD_DONE_COLUMN}" are allowed for this integration`,
     };
   }
   if (from === to) return { allowed: true, already: true };

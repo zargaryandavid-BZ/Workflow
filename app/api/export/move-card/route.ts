@@ -29,10 +29,11 @@ function readSecret(request: NextRequest): string | null {
  * (required fields, lock, activity log, column automations, notifications, portal status).
  *
  * Auth: header `x-webhook-secret: wh_live_…` (same secret as the other /api/export routes).
- * Body: { "order_id": "<card uuid>", "to_column": "In Production" | "Prepress" | "Hold",
+ * Body: { "order_id": "<card uuid>", "to_column": "In Production" | "Prepress" | "Hold" | "Production Completed",
  *          "note": { "text": "…", "author": "Pulse user", "date": "<ISO>" }   // optional, Hold only }
  *
- * Only Prepress ⇄ In Production and Prepress → Hold are accepted. A Hold note is added to the card's
+ * Only Prepress ⇄ In Production, Prepress → Hold, and In Production / Outsource → Production Completed
+ * (Pulse "Packed") are accepted. A Hold note is added to the card's
  * Internal notes (author + time) like the board's Hold-reason popup. Responses:
  *   200 { ok: true, moved: true }                      — moved
  *   200 { ok: true, moved: false, already: true }      — card already in the target column
@@ -111,7 +112,7 @@ export async function POST(request: NextRequest) {
     actorRole: null,
     orderId,
     toColumnId: target.id,
-    // The route already restricted this to Prepress ⇄ In Production, so the board's drop-role check is skipped.
+    // The route already restricted the moves (Prepress ⇄ In Production, Hold, Production Completed), so the board's drop-role check is skipped.
     skipDropPermission: true,
     // Parking a card on Hold must not be blocked by missing fields.
     skipRequiredFields: isHoldColumn(target),
