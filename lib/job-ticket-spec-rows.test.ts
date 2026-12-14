@@ -133,3 +133,30 @@ test("job ticket prefers cardboard dimensions over webhook set size", () => {
     false
   );
 });
+
+test("job ticket SKU Qty follows the job card SKU rows (15857-1: field 1, 6 rows)", () => {
+  const names = ["THE GRINCH", "LORAX", "THE NUTCRACKER", "HOME ALONE", "FROSTY", "CHARLIE BROWN"];
+  const rows = buildJobTicketSpecRows({
+    customFields: [],
+    fieldValues: {},
+    specs: { sku_qty: 1 },
+    skus: names.map((name, i) => ({ id: `s${i}`, name, qty: 256 })),
+  });
+  const pairs = rows.map((row) => `${row.label}:${row.value}`);
+  assert.ok(pairs.includes("SKU Qty:6"));
+  assert.equal(pairs.includes("SKU Qty:1"), false);
+  assert.ok(pairs.includes("SKU 6:CHARLIE BROWN · Qty 256"));
+});
+
+test("job ticket splits one row by SKU Qty like the labels (15708-1: 3,840 → 2 × 1,920)", () => {
+  const rows = buildJobTicketSpecRows({
+    customFields: [],
+    fieldValues: {},
+    specs: { sku_qty: 2 },
+    skus: [{ id: "s1", name: "4x5 Bag", qty: 3840 }],
+  });
+  const pairs = rows.map((row) => `${row.label}:${row.value}`);
+  assert.ok(pairs.includes("SKU Qty:2"));
+  assert.ok(pairs.includes("SKU 1:4x5 Bag · design 1 · Qty 1,920"));
+  assert.ok(pairs.includes("SKU 2:4x5 Bag · design 2 · Qty 1,920"));
+});

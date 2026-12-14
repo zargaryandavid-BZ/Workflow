@@ -18,6 +18,7 @@ import {
   type ProductFamily,
 } from "./spec-row-filter.ts";
 import type { SkuItem } from "./skus.ts";
+import { jobCardSkuLines } from "./fulfillment-scan-order.ts";
 import type { CustomField } from "./types.ts";
 
 export type JobTicketSpecRow = { label: string; value: string };
@@ -155,6 +156,20 @@ export function buildJobTicketSpecRows(args: {
         : 0;
   if (!hasQuantity && quantity > 0) {
     rows.push({ label: "Quantity", value: quantity.toLocaleString("en-US") });
+  }
+
+  // Same job-card rule as Scan, packing slips, box labels and Production:
+  // SKU rows win over the SKU Qty field (15857-1: field 1, 6 rows → 6).
+  const cardLines = jobCardSkuLines(skus, specs?.sku_qty);
+  if (cardLines.length > 0) {
+    rows.push({ label: "SKU Qty", value: String(cardLines.length) });
+    cardLines.forEach((line, index) => {
+      rows.push({
+        label: `SKU ${index + 1}`,
+        value: `${line.name} · Qty ${line.qty.toLocaleString("en-US")}`,
+      });
+    });
+    return rows;
   }
 
   const configuredSkuCount = Number(specs?.sku_qty);
