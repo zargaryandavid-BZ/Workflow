@@ -355,3 +355,72 @@ export async function notifyApprovalDecision(params: {
     console.error("[user-notifications] approval insert failed:", error.message);
   }
 }
+
+/**
+ * Pulse Prepress sent a job back (card → Hold with a reason). Pop it up for the
+ * card's account manager (owner, else the webhook request owner by name) and the
+ * assigned designer, the same must-acknowledge pop-up as an @mention, so the job
+ * never sits silently on Hold (Hayk 2026-12-15). Additive, best-effort.
+ */
+export async function notifySentBackFromPrepress(params: {
+  client: NotifyClient;
+  tenantId: string;
+  orderId: string;
+  author: string;
+  reason: string;
+}): Promise<number> {
+  const { data: order } = await params.client
+    .from("orders")
+    .select("id, title, created_by, specs")
+    .eq("id", params.orderId)
+    .eq("tenant_id", params.tenantId)
+    .maybeSingle();
+  if (!order) return 0;
+  const specs =
+    order.specs && typeof order.specs === "object" && !Array.isArray(order.specs)
+      ? (order.specs as Record<string, unknown>)
+      : {};
+  const ids = new Set<string>();
+  const owner = typeof order.created_by === "string" ? order.created_by.trim() : "";
+  if (owner) ids.add(owner);
+  const designer = typeof specs.designer_id === "string" ? specs.designer_id.trim() : "";
+  if (designer) ids.add(designer);
+  const ownerName =
+    typeof specs.request_owner_name === "string" ? specs.request_owner_name.trim().toLowerCase() : "";
+  if (!owner && ownerName) {
+    const { data: memberships } = await params.client
+      .from("memberships")
+      .select("user_id")
+      .eq("tenant_id", params.tenantId);
+    const memberIds = ((memberships ?? []) as { user_id: string }[]).map((m) => m.user_id).filter(Boolean);
+    if (memberIds.length) {
+      const { data: profiles } = await params.client
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", memberIds);
+      for (const p of (profiles ?? []) as { id: string; full_name: string | null }[]) {
+        if ((p.full_name ?? "").trim().toLowerCase() === ownerName) ids.add(p.id);
+      }
+    }
+  }
+  if (!ids.size) return 0;
+  const title0 = String(order.title ?? "order");
+  const short = formatShortOrderNumber(title0) || title0;
+  const reason = trimSnippet(params.reason, 300);
+  const rows = [...ids].map((user_id) => ({
+    tenant_id: params.tenantId,
+    user_id,
+    type: "note_mention",
+    title: `${short} sent back from Prepress`,
+    body: reason ? `${params.author}: ${reason}` : `${params.author} sent this job back to Hold`,
+    order_id: params.orderId,
+    actor_id: null,
+    actor_name: params.author || "Prepress",
+  }));
+  const { error } = await params.client.from("user_notifications").insert(rows);
+  if (error) {
+    console.error("[user-notifications] sent-back insert failed:", error.message);
+    return 0;
+  }
+  return rows.length;
+}
