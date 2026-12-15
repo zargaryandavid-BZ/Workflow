@@ -17,6 +17,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/timer-auto-stop",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/api/cron/pickup-reminders",
       "schedule": "0 18 * * 1-6"
     }

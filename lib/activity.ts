@@ -687,6 +687,11 @@ export function describeActivity(log: ActivityLog): string {
       return "Resumed working";
     case "timer_stopped": {
       const secs = typeof meta.seconds === "number" ? meta.seconds : null;
+      if (meta.auto === true) {
+        return secs != null
+          ? `Timer auto-stopped at closing — ${formatDuration(secs)}`
+          : "Timer auto-stopped at closing";
+      }
       return secs != null ? `Finished — ${formatDuration(secs)}` : "Finished working";
     }
     default:

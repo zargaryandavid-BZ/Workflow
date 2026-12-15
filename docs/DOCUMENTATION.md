@@ -269,6 +269,7 @@ Column `kind` drives popup behavior in `components/board/board.tsx` (`onDragEnd`
 3. Sends via Instantly (`lib/email.ts`) or Twilio (`lib/sms.ts`), or logs URL if unconfigured.
 4. Logs `activity_log` entry (`customer_notified`).
 5. Stops any open work timer on that card immediately (`Finished — …` in history). Dropping into Waiting Approval / Missing Info / Hold does the same; a later Stop click cannot extend the time.
+   **Forgotten timers auto-stop** (cron `GET /api/cron/timer-auto-stop`, every 15 min, `lib/timer-auto-stop.ts` + `.server.ts`): any open designer or Prepress timer is ended at closing time of the day it started (shop time: designer Mon–Sat 5:30pm, Prepress Mon–Fri 4:00pm), or 3 h after a start after closing / on a closed day, once 30 min past that deadline. A paused timer ends at its pause moment if earlier. The entry note becomes `Auto-stopped (timer left running)` (only when it had no note) and card history shows `Timer auto-stopped at closing — h:mm:ss` (`timer_stopped`, `metadata.auto`). Someone working late after an auto-stop starts a new timer.
 6. Order **stays** in the trigger column until the customer responds (move happens in `respondToNotification`).
 
 ### Customer response
