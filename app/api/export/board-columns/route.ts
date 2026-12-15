@@ -11,9 +11,7 @@ import { secretsMatch } from "@/lib/webhook-order";
 import { respondUrl } from "@/lib/notification-messages";
 import { boardExportDetails } from "@/lib/board-export-details";
 import type { ApprovalRow } from "@/lib/reorder-source";
-import { exportBoxes, isPickupReadyColumn, storedPickupFromSpecs, type ExportBox } from "@/lib/pickup-location-store";
-import { formatPickupNotifyLocation, pickDefaultPickupLocation } from "@/lib/pickup-locations";
-import { loadPickupLocations } from "@/lib/shipping-settings";
+import { exportBoxes, storedPickupFromSpecs, type ExportBox } from "@/lib/pickup-location-store";
 
 export const dynamic = "force-dynamic";
 
@@ -84,8 +82,8 @@ function readSecret(request: NextRequest): string | null {
  *   hold_reason (newest Hold / Missing-info reason while the card sits in such a
  *   column, else null — the portal shows it as "We need: …"),
  *   pickup_location + pickup_hours (where the order waits for pickup: the address
- *   the customer was told, else — for Ready to Ship / Pickups cards — the default
- *   rule: 1025 E 16th St, or 306 Boyd St when scanned in at Boyd; else null),
+ *   the customer was told when staff marked it ready — 16th St or 306 Boyd St;
+ *   null until it is marked ready),
  *   box_count + boxes (the boxes staff entered in the Ready to Ship popup — size
  *   and weight per box — from the newest shipping request; null when none).
  */
@@ -286,34 +284,18 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Optional (additive): pickup address per card. Saved on the card when the
-  // ready-for-pickup message went out; otherwise for cards waiting in a Ready to
-  // Ship / Pickups column, the same default rule the message uses. A failure here
-  // never fails the export — the rows just carry null.
+  // Optional (additive): pickup address per card — ONLY the address saved on the
+  // card when staff marked it ready (Ready-to-Ship popup / ready-to-ship scan:
+  // 16th St when picked there, 306 Boyd St when marked / scanned at Boyd).
+  // Hayk 2026-12-14: no default address for cards that merely sit in a Ready /
+  // Pickups column — until it is marked ready the portal keeps showing
+  // "Production complete (QC)" with no location. A failure never fails the export.
   const pickupByOrder = new Map<string, { location: string; hours: string | null }>();
   try {
-    const all = (orders ?? []) as OrderRow[];
-    const needDefault: OrderRow[] = [];
-    for (const o of all) {
+    for (const o of (orders ?? []) as OrderRow[]) {
       const saved = storedPickupFromSpecs(o.specs);
       if (saved) {
         pickupByOrder.set(o.id, { location: saved.pickupLocation, hours: saved.pickupHours || null });
-      } else if (isPickupReadyColumn(columnById.get(o.column_id)?.name)) {
-        needDefault.push(o);
-      }
-    }
-    if (needDefault.length) {
-      const locations = await loadPickupLocations(adminClient, tenantId);
-      if (locations.length) {
-        for (const o of needDefault) {
-          const loc = pickDefaultPickupLocation(locations);
-          if (loc) {
-            pickupByOrder.set(o.id, {
-              location: formatPickupNotifyLocation(loc),
-              hours: loc.hours_note?.trim() || null,
-            });
-          }
-        }
       }
     }
   } catch (err) {
