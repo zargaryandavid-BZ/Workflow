@@ -7,6 +7,7 @@ import {
 import { secretsMatch } from "@/lib/webhook-order";
 import { performOrderMove } from "@/lib/orders/move-order.server";
 import { appendInternalNote } from "@/lib/orders/internal-note.server";
+import { notifySentBackFromPrepress } from "@/lib/user-notifications";
 import { isHoldColumn } from "@/lib/hold-column";
 import {
   decideIntegrationMove,
@@ -132,6 +133,18 @@ export async function POST(request: NextRequest) {
       });
       noteSaved = note.ok;
       if (!note.ok) console.error("[move-card] hold note failed:", note.error);
+      // Pop the reason up for the account manager + designer (must-acknowledge, like an @mention).
+      try {
+        await notifySentBackFromPrepress({
+          client: adminClient,
+          tenantId,
+          orderId,
+          author: parsed.value.note.author,
+          reason: parsed.value.note.text,
+        });
+      } catch (err) {
+        console.error("[move-card] sent-back notify failed:", err instanceof Error ? err.message : err);
+      }
     }
     return NextResponse.json({ ok: true, moved: true, ...(noteSaved === undefined ? {} : { note_saved: noteSaved }) });
   }
