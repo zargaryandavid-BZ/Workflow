@@ -392,6 +392,23 @@ export async function readyToShipSend(
   let emailSent = false;
   let smsSent = false;
 
+  // Hayk 2026-12-14: marking a pickup ready (popup or ready-to-ship scan) is what
+  // tells the portal WHERE it waits — save the address on the card even when no
+  // message is sent ("manual"), so a Boyd scan shows Boyd from that moment.
+  if (pickupOnly && body.channel === "manual") {
+    try {
+      await resolvePickupNotifyFields(supabase, tenantId, body.pickup_location_id, [orderId], {
+        save: true,
+      });
+    } catch (err) {
+      console.error(
+        "[ready-to-ship] save pickup location failed",
+        orderId,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
   if (body.channel !== "manual") {
     const templates = await getMessageTemplates(supabase, tenantId);
     const emailOverrides =
