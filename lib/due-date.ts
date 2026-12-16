@@ -483,6 +483,30 @@ export function anchorDueAtApproval(
   };
 }
 
+/**
+ * A job that is past approval must never be without a due date — Pulse sorts
+ * undated jobs last, so they sit there unseen (order 16083, 2026-12-16: an
+ * exact reorder arrived with no date and had no approval step to start one).
+ *
+ * Same rule as anchorDueAtApproval, but a card with NO calendar date counts as
+ * "N working days after approval" (default 5) whatever its mode says. A card
+ * that has a date keeps the normal rules (fixed dates are never touched).
+ */
+export function ensureDuePastApproval(
+  specs: unknown,
+  currentDueDate: string | null | undefined,
+  at: Date | string = new Date()
+): MaterializedDue | null {
+  if (currentDueDate?.trim()) return anchorDueAtApproval(specs, currentDueDate, at);
+  const base =
+    specs && typeof specs === "object" ? (specs as Record<string, unknown>) : {};
+  return anchorDueAtApproval(
+    { ...base, due_date_mode: "after_approval" },
+    null,
+    at
+  );
+}
+
 /** Human label for board / PDF / emails. Prefer absolute date when set. */
 export function formatOrderDueDisplay(
   dueDate: string | null | undefined,

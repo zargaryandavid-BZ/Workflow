@@ -184,13 +184,32 @@ describe("planDueOnMove", () => {
 
   it("skips fixed-date jobs", () => {
     const plan = planDueOnMove({
-      order: { due_date: null, specs: { due_date_mode: "fixed" } },
+      order: { due_date: "2026-10-30", specs: { due_date_mode: "fixed" } },
       fromColumnId: "waiting",
       toColumnId: "prepress",
       columns: BOARD,
       movedAt: MOVED_AT,
     });
     assert.equal(plan, null);
+  });
+
+  it("gives a job with no date at all 5 working days (order 16083)", () => {
+    for (const specs of [
+      { due_date_status: "none" },
+      { due_date_mode: "fixed", due_date_status: "none" },
+      {},
+    ]) {
+      const plan = planDueOnMove({
+        order: { due_date: null, specs },
+        fromColumnId: "waiting",
+        toColumnId: "prepress",
+        columns: BOARD,
+        movedAt: MOVED_AT,
+      });
+      assert.ok(plan);
+      assert.equal(plan.dueDate, "2026-10-23");
+      assert.equal(plan.specs.due_date_status, "set");
+    }
   });
 
   it("skips moves that stay before approval", () => {
