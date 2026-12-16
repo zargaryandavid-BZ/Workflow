@@ -12,7 +12,8 @@ export type UserNotificationType =
   | "order_hold"
   | "note_mention"
   | "designer_assigned"
-  | "approval_response";
+  | "approval_response"
+  | "customer_reply";
 
 export type UserNotification = {
   id: string;

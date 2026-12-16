@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeSmsPhone } from "@/lib/sms";
 import {
@@ -7,6 +7,8 @@ import {
   insertOrderSmsMessage,
   validateTwilioSignature,
 } from "@/lib/order-sms";
+import { classifyCustomerReply } from "@/lib/customer-reply-alert";
+import { alertOwnerOfCustomerReply, isStaffPhone } from "@/lib/customer-reply-alert.server";
 import { addOrderTag } from "@/lib/order-tags";
 import { logActivity } from "@/lib/automation";
 import {
@@ -16,6 +18,7 @@ import {
   withComboStock,
   type ComboStock,
 } from "@/lib/combo-stock";
+import { warehouseSmsRecipient } from "@/lib/warehouse-stock.server";
 import {
   parseSmsCheck,
   readSmsCheckState,
@@ -123,6 +126,15 @@ export async function POST(request: Request) {
     return twimlOk(clearCheckCookie, unknownReply);
   }
 
+  // Twilio can deliver the same text twice: alert only the first time.
+  const { data: seen } = sid
+    ? await admin.from("order_sms_messages").select("id").eq("twilio_sid", sid).maybeSingle()
+    : { data: null };
+  const alertKind =
+    seen || (await isWarehouseOrStaffReply(admin, match, from, reply !== null))
+      ? null
+      : classifyCustomerReply(body);
+
   await insertOrderSmsMessage(admin, {
     tenantId: match.tenantId,
     orderId: match.orderId,
@@ -144,8 +156,26 @@ export async function POST(request: Request) {
       messageBody: body,
       source: "twilio_inbound",
       twilioSid: sid,
+      ...(alertKind ? { alert: { kind: alertKind } } : {}),
     },
   });
+
+  if (alertKind) {
+    // After the answer to Twilio, so a slow email never delays or repeats the text.
+    after(async () => {
+      try {
+        await alertOwnerOfCustomerReply(admin, {
+          tenantId: match.tenantId,
+          orderId: match.orderId,
+          phone: normalizeSmsPhone(from),
+          text: body,
+          kind: alertKind,
+        });
+      } catch (error) {
+        console.error("[twilio-sms] customer reply alert failed", error);
+      }
+    });
+  }
 
   // Combo stock check: if this order is awaiting a warehouse reply and the body
   // is 1/2/3, apply it (1 = in stock, 2 = ordered, 3 = can't get).
@@ -192,6 +222,30 @@ export async function POST(request: Request) {
   }
 
   return twimlOk(clearCheckCookie, unknownReply);
+}
+
+/** Stock answers from the warehouse and texts from our own team are not customer replies. */
+async function isWarehouseOrStaffReply(
+  admin: ReturnType<typeof createAdminClient>,
+  match: { tenantId: string; orderId: string },
+  from: string,
+  isStockReply: boolean
+): Promise<boolean> {
+  try {
+    const warehouse = warehouseSmsRecipient();
+    if (warehouse && normalizeSmsPhone(warehouse) === normalizeSmsPhone(from)) return true;
+    if (isStockReply) {
+      const { data } = await admin
+        .from("orders")
+        .select("specs")
+        .eq("id", match.orderId)
+        .maybeSingle();
+      if (data && getComboStock(data)?.status === "pending") return true;
+    }
+    return await isStaffPhone(admin, match.tenantId, from);
+  } catch {
+    return false; // Unsure: alert rather than miss a customer.
+  }
 }
 
 function twilioWebhookUrls(request: Request): string[] {

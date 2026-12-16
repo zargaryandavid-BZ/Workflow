@@ -127,7 +127,7 @@ export async function GET(request?: Request) {
       .select(SELECT)
       .eq("tenant_id", ctx.tenant.id)
       .eq("user_id", ctx.userId)
-      .eq("type", "note_mention")
+      .in("type", ["note_mention", "customer_reply"])
       .is("read_at", null)
       .gte("created_at", since)
       .order("created_at", { ascending: true })
