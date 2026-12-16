@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getTenantContext } from "@/lib/auth";
-import { logActivity } from "@/lib/automation";
+import { logActivity, onShippingOptSelected } from "@/lib/automation";
 import { ensureFedExLabel } from "@/lib/fedex-label";
 import { fetchFedExRates, friendlyFedExCustomerError } from "@/lib/fedex";
 import { normalizeDeliveryAddress } from "@/lib/shipping-address";
@@ -86,6 +86,30 @@ async function quoteForStaff(tenantId: string, boxes: ShippingBox[], address: Sh
     .map((rate) => ({ ...rate, provider: "fedex" as const }))
     .filter((rate) => rate.serviceType && rate.totalCharge != null)
     .sort((a, b) => (a.totalCharge ?? Infinity) - (b.totalCharge ?? Infinity));
+}
+
+/** Ready to Ship → To be Shipped. Cards in any other column are left alone. */
+async function moveOutOfReadyToShip(orderId: string, tenantId: string) {
+  try {
+    const admin = createAdminClient();
+    const { data: order } = await admin
+      .from("orders")
+      .select("column_id")
+      .eq("id", orderId)
+      .eq("tenant_id", tenantId)
+      .maybeSingle();
+    if (!order?.column_id) return;
+    const { data: column } = await admin
+      .from("board_columns")
+      .select("kind")
+      .eq("id", order.column_id)
+      .maybeSingle();
+    if (column?.kind !== "ready_to_ship") return;
+    await onShippingOptSelected(admin, { orderId, tenantId, choice: "delivery" });
+  } catch (err) {
+    // The label is already bought — never fail the request over the move.
+    console.error("[shipping-covered] move failed", err instanceof Error ? err.message : err);
+  }
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -200,6 +224,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
   // Same label flow as a paid order: our FedEx account, tracking → card.
   const label = await ensureFedExLabel(admin, pickable.shipReq.id);
+  // Normally the card already left Ready to Ship when the customer sent their
+  // address. If it is still (or back) there, move it now.
+  await moveOutOfReadyToShip(orderId, ctx.tenant.id);
   const refreshed = await loadLatestShippingRequest(orderId, ctx.tenant.id);
   if (!label.ok) {
     return NextResponse.json({ error: label.error, shipping_request: refreshed }, { status: 502 });

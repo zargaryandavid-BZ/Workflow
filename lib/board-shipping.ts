@@ -24,6 +24,8 @@ export interface BoardShippingSign {
   choice: ShippingClientChoice | null;
   /** Short chip text, e.g. Pickup, Overnight, 2Day, Ground, Delivery */
   label: string;
+  /** Customer did their part; staff must act next. Shown in a stronger color. */
+  needsStaff?: boolean;
   /** Full tooltip, e.g. FedEx Standard Overnight */
   title: string;
 }
@@ -176,7 +178,8 @@ export function boardShippingSignFromRequest(row: {
       return {
         kind: "delivery",
         choice: "delivery",
-        label: "On us · pick FedEx",
+        label: "Address received · pick FedEx",
+        needsStaff: true,
         title: "Shipping on us — customer sent their address. Open the Shipping tab and pick the FedEx option.",
       };
     }
@@ -269,6 +272,7 @@ export function shippingTagClass(
   sign: BoardShippingSign | null | undefined
 ): string {
   if (!sign) return "bg-slate-100 text-slate-600";
+  if (sign.needsStaff) return "bg-amber-200 text-amber-950";
   if (sign.kind === "awaiting" || sign.kind === "payment_pending") {
     return "bg-amber-50 text-amber-700";
   }

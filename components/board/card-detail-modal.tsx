@@ -172,6 +172,8 @@ interface CardDetailModalProps {
   userId?: string;
   currentUserName?: string;
   onChanged: (patch?: Partial<OrderWithRelations> & { removed?: boolean }) => void;
+  /** Shipping tab changed the request (e.g. FedEx label bought). */
+  onShippingUpdated?: (orderId: string, shippingRequest: ShippingRequest) => void;
   /** When "view", all fields are read-only and save/upload actions are hidden. */
   mode?: "edit" | "view";
   onLinkCopied?: (message: string) => void;
@@ -344,6 +346,7 @@ export function CardDetailModal({
   userId,
   currentUserName = "Unknown",
   onChanged,
+  onShippingUpdated,
   mode = "edit",
   onLinkCopied,
   buttonAutomations = [],
@@ -2812,6 +2815,7 @@ export function CardDetailModal({
                       }
                     : prev
                 );
+                onShippingUpdated?.(data.order.id, next);
               }}
             />
           ) : tab === "shipping" &&

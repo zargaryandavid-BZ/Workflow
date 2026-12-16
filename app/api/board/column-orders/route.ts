@@ -47,6 +47,12 @@ export interface ColumnOrdersResponse {
   total: number;
   page: number;
   sort: ColumnSortMode;
+  /**
+   * Cards the board still shows in this column (sent as
+   * `x-board-known-orders`) that are no longer in it → the column they are in
+   * now, or null when removed.
+   */
+  leftColumn?: Record<string, string | null>;
 }
 
 function isTransientUpstreamError(err: unknown): boolean {
@@ -257,8 +263,13 @@ export async function GET(req: NextRequest) {
       sort,
     };
 
+    const knownIds = parseKnownOrderIds(req.headers.get("x-board-known-orders"));
+
     if (orders.length === 0) {
-      return NextResponse.json(empty);
+      return NextResponse.json({
+        ...empty,
+        leftColumn: await ordersThatLeftColumn(supabase, tenantId, columnId, knownIds),
+      } satisfies ColumnOrdersResponse);
     }
 
     // Run enrichment and queue-rank in parallel — they touch different data.
@@ -301,9 +312,16 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const visibleIds = new Set(visibleOrders.map((o) => o.id));
     const response: ColumnOrdersResponse = {
       orders: visibleOrders,
       ...enrichment,
+      leftColumn: await ordersThatLeftColumn(
+        supabase,
+        tenantId,
+        columnId,
+        knownIds.filter((id) => !visibleIds.has(id))
+      ),
       hasMore,
       total: visibleTotal,
       page,
@@ -323,6 +341,45 @@ export async function GET(req: NextRequest) {
       { status: transient ? 503 : 500 }
     );
   }
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseKnownOrderIds(header: string | null): string[] {
+  return (header ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => UUID_RE.test(id))
+    .slice(0, 150);
+}
+
+/** Which of `ids` are not in the column any more, and where they went. */
+async function ordersThatLeftColumn(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  tenantId: string,
+  columnId: string,
+  ids: string[]
+): Promise<Record<string, string | null>> {
+  if (ids.length === 0) return {};
+  const { data, error } = await supabase
+    .from("orders")
+    .select("id, column_id, removed_at")
+    .eq("tenant_id", tenantId)
+    .in("id", ids);
+  // On any error say nothing: the board then keeps showing the cards as before.
+  if (error || !data) return {};
+  const left: Record<string, string | null> = {};
+  for (const row of data as {
+    id: string;
+    column_id: string | null;
+    removed_at: string | null;
+  }[]) {
+    if (row.removed_at) left[row.id] = null;
+    else if (row.column_id !== columnId) left[row.id] = row.column_id;
+  }
+  return left;
 }
 
 function escapeIlike(value: string): string {
