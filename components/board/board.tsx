@@ -4767,6 +4767,9 @@ export function Board({
           }
           scheduleRefresh("shipping-updated", { full: false });
         }}
+        onShipTogetherChanged={() =>
+          scheduleRefresh("ship-together", { full: false })
+        }
         onLinkCopied={flashToast}
         buttonAutomations={buttonAutomations}
         fastActionButtons={fastActionButtons}
