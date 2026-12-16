@@ -250,6 +250,30 @@ export async function POST(
     }
   }
 
+  // Remember where the order waits on EVERY mark-ready, not only on a "pickup
+  // only" notice: the Bazaar portal shows "Pickup: <address>" from it (Hayk
+  // 2026-12-16 — MJ Pak #746/#717 were marked ready via "customer chooses" and
+  // the portal showed boxes but no address). 306 Boyd St unless staff picked
+  // 16th St; an address already told to the customer is kept. Never fails the
+  // request. The pickup-only + message path above already saved it.
+  if (!pickupOnly || body.channel === "manual") {
+    try {
+      await resolvePickupNotifyFields(
+        supabase,
+        ctx.tenant.id,
+        body.pickup_location_id,
+        tagTargets.map((t) => t.id),
+        { save: true }
+      );
+    } catch (err) {
+      console.error(
+        "[ready-to-ship] save pickup location failed",
+        orderId,
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+
   // Track as ready_to_ship so the RTS popup "already sent" check still works.
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   await supabase.from("job_notifications").insert({
