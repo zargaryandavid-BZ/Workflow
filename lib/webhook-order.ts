@@ -1,4 +1,5 @@
 import { randomUUID, timingSafeEqual } from "crypto";
+import { websiteShipToSpecs } from "@/lib/website-ship-to";
 import { webhookLineNeedsDesign } from "@/lib/design-service";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logActivity, resolveColumnForNewJobByProduct } from "@/lib/automation";
@@ -596,6 +597,10 @@ export interface WebhookOrderPayload extends WebhookDesignerInput, WebhookOwnerI
   free_ground_shipping?: boolean;
   /** "Shipping on us" — Bazaar pays; the customer shipping link only asks for the address (lib/shipping-covered). */
   shipping_covered_by_bazaar?: boolean;
+  /** Address typed at website checkout → prefills the customer shipping link (lib/website-ship-to). */
+  ship_to_address?: Record<string, unknown>;
+  /** What the customer chose / paid for shipping on the website, one plain line. */
+  shipping_note?: string;
   /**
    * Rush / attention job. When true, the card shows the rush (attention)
    * triangle and the Rush Order tag is applied if no other tag is set.
@@ -3787,6 +3792,8 @@ interface CreateSingleJobParams {
   /** Website order over $500: Ground shipping is free (shipping link shows $0). */
   freeGroundShipping?: boolean;
   shippingCoveredByBazaar?: boolean;
+  /** Spec keys with the website checkout address + shipping choice (may be empty). */
+  websiteShipTo?: Record<string, unknown>;
   /** CRM rush / attention job — triangle icon + Rush Order tag. */
   isRush?: boolean;
   /**
@@ -3965,6 +3972,7 @@ async function createSingleWebhookJob(
     isKeyAccount,
     freeGroundShipping,
     shippingCoveredByBazaar,
+    websiteShipTo,
     isRush,
     isReorder = false,
     reorderOfOrderNumber = null,
@@ -4299,6 +4307,7 @@ async function createSingleWebhookJob(
   if (isKeyAccount) specs.is_key_account = true;
   if (freeGroundShipping) specs.free_ground_shipping = true;
   if (shippingCoveredByBazaar) specs.shipping_covered_by_bazaar = true;
+  if (websiteShipTo) Object.assign(specs, websiteShipTo);
   if (isRush) specs.rush = true;
   if (typeof crmCustomerId === "string" && crmCustomerId.trim()) {
     specs.crm_customer_id = crmCustomerId.trim();
@@ -5319,6 +5328,7 @@ export async function createOrderFromWebhook(
       isKeyAccount: body.is_key_account === true,
       freeGroundShipping: body.free_ground_shipping === true,
       shippingCoveredByBazaar: body.shipping_covered_by_bazaar === true,
+      websiteShipTo: websiteShipToSpecs(body.ship_to_address, body.shipping_note),
       crmCustomerId: crmCustomerId ?? "",
       crmOrderId: crmOrderId ?? "",
       isRush,
