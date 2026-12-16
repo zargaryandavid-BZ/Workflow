@@ -191,7 +191,10 @@ import type { CardNotificationBadge } from "@/lib/card-badges";
 import type { ColumnOrdersResponse } from "@/app/api/board/column-orders/route";
 import type { SearchOrdersResponse } from "@/app/api/board/search-orders/route";
 import type { BoardOrderEnrichment } from "@/lib/board-order-enrichment";
-import type { BoardShippingSign } from "@/lib/board-shipping";
+import {
+  boardShippingSignFromRequest,
+  type BoardShippingSign,
+} from "@/lib/board-shipping";
 import type { DieAlert, DieBoardStatus } from "@/lib/die-request";
 import {
   countDesignerLoads,
@@ -969,6 +972,11 @@ export function Board({
   // When filters are active, search the full database instead of filtering
   // only the lazily-loaded pages already in memory.
   // Single key keeps the useEffect deps array size stable across HMR.
+  /** Bump to re-run the search on screen without any loading flicker. */
+  const [searchRefreshNonce, setSearchRefreshNonce] = useState(0);
+  const loadedSearchKeyRef = useRef<string | null>(null);
+  const searchResultsRef = useRef(searchResults);
+  searchResultsRef.current = searchResults;
   const boardSearchKey = [
     orderQuery,
     personFilter,
@@ -987,6 +995,9 @@ export function Board({
   ].join("\0");
 
   useEffect(() => {
+    // Background refresh of the search already on screen (poll / realtime /
+    // label bought): no loading state, and a failed call keeps what is shown.
+    const silent = loadedSearchKeyRef.current === boardSearchKey;
     const q = orderQuery.trim();
     const filtersActive =
       q !== "" ||
@@ -1002,6 +1013,7 @@ export function Board({
     }
 
     if (!filtersActive) {
+      loadedSearchKeyRef.current = null;
       setSearchResults(null);
       setSearchEnrichments(null);
       setSearchLoading(false);
@@ -1010,7 +1022,7 @@ export function Board({
 
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      setSearchLoading(true);
+      if (!silent) setSearchLoading(true);
       void (async () => {
         try {
           const params = new URLSearchParams();
@@ -1043,8 +1055,10 @@ export function Board({
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = (await res.json()) as SearchOrdersResponse;
           if (cancelled) return;
+          if (silent && draggingRef.current) return;
 
-          setSearchResults(data.orders);
+          loadedSearchKeyRef.current = boardSearchKey;
+          setSearchResults(keepRecentLocalEdits(data.orders));
           setSearchEnrichments({
             fieldValuesByOrder: data.fieldValuesByOrder,
             thumbnailByOrder: data.thumbnailByOrder,
@@ -1086,7 +1100,7 @@ export function Board({
           console.error("[Board] Failed to search orders:", err);
           // Keep searchResults null so the board falls back to filtering
           // already-loaded orders instead of showing an empty board.
-          if (!cancelled) {
+          if (!cancelled && !silent) {
             setSearchResults(null);
             setSearchEnrichments(null);
           }
@@ -1102,7 +1116,7 @@ export function Board({
     };
     // boardSearchKey encodes all filter inputs; orderQuery/etc. are read from closure.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stable single dep avoids HMR size churn
-  }, [boardSearchKey]);
+  }, [boardSearchKey, searchRefreshNonce]);
 
   // Scroll to the search hit once its column/card is visible in the DOM.
   useEffect(() => {
@@ -1465,6 +1479,39 @@ export function Board({
     }
   }
 
+  /**
+   * Server rows can lag a click made here seconds ago — re-apply this user's
+   * own recent moves / edits / deletes on top of freshly fetched cards.
+   * Reads refs only, so it is safe inside stable callbacks.
+   */
+  function keepRecentLocalEdits(
+    fetched: OrderWithRelations[]
+  ): OrderWithRelations[] {
+    return fetched.flatMap((o) => {
+      if (recentDeletedRef.current.has(o.id)) return [];
+      const archivedAt = recentArchivedRef.current.get(o.id);
+      if (archivedAt && Date.now() - archivedAt < 60_000) {
+        o = {
+          ...o,
+          specs: { ...(o.specs ?? {}), archived: true },
+        };
+      }
+      const rm = recentMovesRef.current.get(o.id);
+      if (
+        rm &&
+        Date.now() - rm.at < 60_000 &&
+        o.column_id !== rm.toColumnId
+      ) {
+        o = { ...o, column_id: rm.toColumnId };
+      }
+      const recentPatch = recentFieldPatchRef.current.get(o.id);
+      if (recentPatch && Date.now() - recentPatch.at < 60_000) {
+        o = { ...o, ...recentPatch.patch };
+      }
+      return [o];
+    });
+  }
+
   /** After a move: refresh only the two columns involved — not the whole board. */
   function refreshMoveColumns(fromColumnId: string, toColumnId: string) {
     void fetchColumnOrders(fromColumnId, 0);
@@ -1538,14 +1585,26 @@ export function Board({
         );
         const colName = columnsRef.current.find((c) => c.id === columnId)?.name ?? "";
         const url = `/api/board/column-orders?columnId=${encodeURIComponent(columnId)}&columnName=${encodeURIComponent(colName)}&page=${page}&sort=${encodeURIComponent(sortMode)}${groupedViewRef.current ? "&groupSiblings=1" : ""}`;
+        // Cards shown in this column now: the server tells us which of them have
+        // since moved elsewhere, so they don't linger here as ghosts.
+        const known = silentRefresh
+          ? boardOrdersRef.current
+              .filter((o) => o.column_id === columnId)
+              .slice(0, 150)
+              .map((o) => o.id)
+          : [];
+        const init: RequestInit | undefined =
+          known.length > 0
+            ? { headers: { "x-board-known-orders": known.join(",") } }
+            : undefined;
         let res: Response;
         try {
-          res = await fetchWithAuth(url);
+          res = await fetchWithAuth(url, init);
         } catch (err) {
           // Browser "Failed to fetch" (offline, HMR restart, aborted nav).
           if (!isTransientNetworkError(err)) throw err;
           await new Promise((r) => setTimeout(r, 600));
-          res = await fetchWithAuth(url);
+          res = await fetchWithAuth(url, init);
         }
         // Retry once on transient upstream / server errors (e.g. Supabase
         // timeouts) or a Turbopack HTML 404 while the route is compiling.
@@ -1555,11 +1614,12 @@ export function Board({
           isStaleNext404(res)
         ) {
           await new Promise((r) => setTimeout(r, 600));
-          res = await fetchWithAuth(url);
+          res = await fetchWithAuth(url, init);
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const data = (await res.json()) as ColumnOrdersResponse;
+        const leftColumn = data.leftColumn ?? {};
 
         // Page 0 updates the first page in place. Extra cards from "Load more"
         // stay unless this is a sort reset — otherwise a background refresh
@@ -1576,35 +1636,22 @@ export function Board({
             );
             const overflow = reset
               ? []
-              : prev.filter(
-                  (o) =>
-                    o.column_id === columnId &&
-                    !fetchedIds.has(o.id) &&
-                    !recentDeletedRef.current.has(o.id)
-                );
-            const mergedFetched = data.orders.flatMap((o) => {
-              if (recentDeletedRef.current.has(o.id)) return [];
-              const archivedAt = recentArchivedRef.current.get(o.id);
-              if (archivedAt && Date.now() - archivedAt < 60_000) {
-                o = {
-                  ...o,
-                  specs: { ...(o.specs ?? {}), archived: true },
-                };
-              }
-              const rm = recentMovesRef.current.get(o.id);
-              if (
-                rm &&
-                Date.now() - rm.at < 60_000 &&
-                o.column_id !== rm.toColumnId
-              ) {
-                o = { ...o, column_id: rm.toColumnId };
-              }
-              const recentPatch = recentFieldPatchRef.current.get(o.id);
-              if (recentPatch && Date.now() - recentPatch.at < 60_000) {
-                o = { ...o, ...recentPatch.patch };
-              }
-              return [o];
-            });
+              : prev.flatMap((o) => {
+                  if (
+                    o.column_id !== columnId ||
+                    fetchedIds.has(o.id) ||
+                    recentDeletedRef.current.has(o.id)
+                  ) {
+                    return [];
+                  }
+                  if (!(o.id in leftColumn)) return [o];
+                  // Just moved in by this user — the server hasn't caught up.
+                  const rm = recentMovesRef.current.get(o.id);
+                  if (rm && Date.now() - rm.at < 60_000) return [o];
+                  const nowIn = leftColumn[o.id];
+                  return nowIn ? [{ ...o, column_id: nowIn }] : [];
+                });
+            const mergedFetched = keepRecentLocalEdits(data.orders);
             next = [...kept, ...mergedFetched, ...overflow];
           } else {
             const existingIds = new Set(prev.map((o) => o.id));
@@ -1866,6 +1913,10 @@ export function Board({
         for (const colId of loadedColumnsRef.current) {
           void fetchColumnOrders(colId, 0);
         }
+        // A searched / filtered board renders its own result list, which the
+        // column refetch above does not touch — without this, a card that moved
+        // on the server stayed in its old column until the search was cleared.
+        setSearchRefreshNonce((n) => n + 1);
       }, 800);
     },
     [router, fetchColumnOrders]
@@ -1921,6 +1972,24 @@ export function Board({
       }
 
       if (eventType === "UPDATE" && row.column_id) {
+        // Moved by someone else (customer sent their shipping address, another
+        // user, automation): its badges changed too, so refetch them. Our own
+        // moves already updated local state and are skipped.
+        const movedElsewhere = (list: OrderWithRelations[] | null) => {
+          const known = list?.find((o) => o.id === row.id);
+          return Boolean(known && known.column_id !== row.column_id);
+        };
+        if (recentMovesRef.current.get(row.id)?.toColumnId !== row.column_id) {
+          if (
+            movedElsewhere(boardOrdersRef.current) &&
+            loadedColumnsRef.current.has(row.column_id)
+          ) {
+            scheduleLoadedColumnRefresh(row.column_id);
+          }
+          if (movedElsewhere(searchResultsRef.current)) {
+            setSearchRefreshNonce((n) => n + 1);
+          }
+        }
         setOrders((prev) => {
           const idx = prev.findIndex((o) => o.id === row.id);
           if (idx === -1) return prev;
@@ -4677,6 +4746,26 @@ export function Board({
           // Soft-refresh enrichments after a successful save (no patch).
           const order = boardOrdersRef.current.find((o) => o.id === detailId);
           if (order) scheduleSoftColumnRefresh(order.column_id);
+        }}
+        onShippingUpdated={(orderId, shippingRequest) => {
+          // Show the FedEx label tag on the card right away, then pick up the
+          // column move the server made.
+          const sign = boardShippingSignFromRequest(shippingRequest);
+          if (sign) {
+            setShippingSignByOrder((prev) => ({ ...prev, [orderId]: sign }));
+            setSearchEnrichments((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    shippingSignByOrder: {
+                      ...prev.shippingSignByOrder,
+                      [orderId]: sign,
+                    },
+                  }
+                : prev
+            );
+          }
+          scheduleRefresh("shipping-updated", { full: false });
         }}
         onLinkCopied={flashToast}
         buttonAutomations={buttonAutomations}
