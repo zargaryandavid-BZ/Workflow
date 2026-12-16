@@ -1,3 +1,4 @@
+import type { CustomerReplyAlert } from "@/lib/customer-reply-alert";
 import type { EmergencyBalanceConfig } from "@/lib/emergency-balance";
 import type { WebhookSourceStyles } from "@/lib/webhook-source-styles";
 import type { ShippingPickupLocation } from "@/lib/pickup-locations";
@@ -377,6 +378,8 @@ export interface Order {
    * is outside those columns. Used for the on-card queue rank badge.
    */
   queue_rank?: number | null;
+  /** Computed at fetch time (not stored): customer text nobody answered yet. */
+  reply_alert?: CustomerReplyAlert | null;
   /** HP Indigo press this order runs on. Null = no press (e.g. apparel/shipping-only). */
   press?: PressType | null;
   /** 5-step shop-floor status tag, staff-editable from the card. Null = not started. */

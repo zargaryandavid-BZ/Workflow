@@ -97,6 +97,7 @@ import {
   isWaitingApprovalColumn,
 } from "@/lib/waiting-approval-column";
 import { useActiveTimer } from "@/components/time/active-timer-context";
+import { CustomerReplyBanner } from "./customer-reply-banner";
 import { CardTimerControl } from "./card-timer-control";
 import { BoardWorkerChip } from "./board-worker-chip";
 import { CardFooterFitText } from "./card-footer-fit-text";
@@ -644,6 +645,7 @@ export function OrderCard({
     id: order.id,
     disabled: !canDrag || order.specs?.locked === true,
   });
+  const [handledReplyAt, setHandledReplyAt] = useState<string | null>(null);
   const [pdfCardThumb, setPdfCardThumb] = useState<BoardThumbnail | null>(null);
 
   const orderQty = cardOrderQty(customFields, fieldValues, order.specs);
@@ -843,6 +845,8 @@ export function OrderCard({
   const activeWarning = getActiveWarning(order, warningRules, warningWorkingDays);
   const shippingBorderColor =
     !activeWarning ? shippingCardBorderColor(shippingSign) : null;
+  const replyAlert =
+    order.reply_alert && order.reply_alert.at !== handledReplyAt ? order.reply_alert : null;
   const webhookSourceKey = effectiveWebhookSource(order);
   const webhookCardBg = webhookSourceCardBackground(
     webhookSourceKey,
@@ -1304,13 +1308,30 @@ export function OrderCard({
           !readyToNotify &&
           "!border-emerald-600 !bg-emerald-200 ring-2 ring-emerald-500 ring-offset-1",
         // Only an actively-running timer colors the card; paused stays neutral.
-        timerRunning && "!border-emerald-500 !bg-emerald-100 ring-2 ring-emerald-300"
+        timerRunning && "!border-emerald-500 !bg-emerald-100 ring-2 ring-emerald-300",
+        // A customer is waiting for an answer: beats every other color.
+        replyAlert && "!border-red-600 !bg-red-50 ring-4 ring-red-500 ring-offset-1"
       )}
       data-order-card=""
       data-order-id={order.id}
     >
+      {replyAlert ? (
+        <CustomerReplyBanner
+          orderId={order.id}
+          alert={replyAlert}
+          onOpen={() => onOpen(order, { tab: "history" })}
+          onHandled={() => setHandledReplyAt(replyAlert.at)}
+        />
+      ) : null}
       {/* padded content wrapper */}
-      <div className={cn("px-3 py-3.5", designerWorkedSeconds > 0 && "pr-[5.75rem]")}>
+      <div
+        className={cn(
+          "px-3 py-3.5",
+          designerWorkedSeconds > 0 && "pr-[5.75rem]",
+          // Keep the corner badges below the red block instead of on top of it.
+          replyAlert && "relative"
+        )}
+      >
       {(timersOff || !canStartDesignerTimer) && !showPrepressTimer ? null : (
         <>
           {/* Someone else is (or was) working this card — show their chip. */}

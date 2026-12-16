@@ -5,6 +5,12 @@ import {
   type CardNotificationBadge,
 } from "@/lib/card-badges";
 import { isVisibleCustomerReplyActivity } from "@/lib/activity";
+import {
+  openReplyAlert,
+  REPLY_ESCALATED_ACTION,
+  REPLY_HANDLED_ACTION,
+  type ReplyLogRow,
+} from "@/lib/customer-reply-alert";
 import { getCachedProfilesByIds } from "@/lib/profiles-name-cache";
 import { getCachedFieldValues } from "@/lib/field-values-cache";
 import {
@@ -177,6 +183,31 @@ export async function orderCardThumbnails(
   return thumbs;
 }
 
+/**
+ * Red "customer replied" block: only orders with an alert-marked reply cost one
+ * extra lookup (did someone text back or press "I answered them" since?).
+ */
+async function attachReplyAlerts(
+  supabase: SupabaseClient,
+  orders: OrderWithRelations[],
+  replies: (ReplyLogRow & { order_id: string })[]
+): Promise<void> {
+  const rows = replies.filter((r) => r.action === "customer_replied" && r.metadata?.alert);
+  for (const order of orders) order.reply_alert = null;
+  if (rows.length === 0) return;
+  const { data, error } = await supabase
+    .from("activity_log")
+    .select("order_id, action, metadata, created_at")
+    .in("order_id", [...new Set(rows.map((r) => r.order_id))])
+    .in("action", ["texted", REPLY_HANDLED_ACTION, REPLY_ESCALATED_ACTION]);
+  // Unsure whether it was answered: no false alarm, the next refresh retries.
+  if (error) return;
+  const all = [...rows, ...((data ?? []) as (ReplyLogRow & { order_id: string })[])];
+  for (const order of orders) {
+    order.reply_alert = openReplyAlert(all.filter((r) => r.order_id === order.id));
+  }
+}
+
 export async function enrichBoardOrders(
   supabase: SupabaseClient,
   orders: OrderWithRelations[]
@@ -259,7 +290,7 @@ export async function enrichBoardOrders(
 
       supabase
         .from("activity_log")
-        .select("order_id, action, metadata")
+        .select("order_id, action, metadata, created_at")
         .in("order_id", orderIds)
         .in("action", [
           "approved",
@@ -434,6 +465,12 @@ export async function enrichBoardOrders(
       }
     }
   }
+
+  await attachReplyAlerts(
+    supabase,
+    orders,
+    (replyActivityRes.data ?? []) as (ReplyLogRow & { order_id: string })[]
+  );
 
   return {
     fieldValuesByOrder,

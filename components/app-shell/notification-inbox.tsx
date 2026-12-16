@@ -22,7 +22,7 @@ import type { UserNotification } from "@/lib/user-notifications";
 import type { Role } from "@/lib/types";
 
 
-type TypeFilterKey = "all" | "mention" | "assigned" | "approval" | "hold" | "note" | "other";
+type TypeFilterKey = "all" | "mention" | "assigned" | "approval" | "reply" | "hold" | "note" | "other";
 
 function typeKeyOf(type: string): Exclude<TypeFilterKey, "all"> {
   switch (type) {
@@ -32,6 +32,8 @@ function typeKeyOf(type: string): Exclude<TypeFilterKey, "all"> {
       return "assigned";
     case "approval_response":
       return "approval";
+    case "customer_reply":
+      return "reply";
     case "order_hold":
       return "hold";
     case "designer_note":
@@ -45,6 +47,7 @@ const TYPE_META: Record<Exclude<TypeFilterKey, "all">, { label: string; icon: Lu
   mention: { label: "Mention", icon: AtSign, tint: "bg-violet-100 text-violet-700" },
   assigned: { label: "Assigned to you", icon: UserPlus, tint: "bg-sky-100 text-sky-700" },
   approval: { label: "Proof answer", icon: CircleCheck, tint: "bg-emerald-100 text-emerald-700" },
+  reply: { label: "Customer reply", icon: MessageSquareText, tint: "bg-red-100 text-red-700" },
   hold: { label: "On hold / Missing info", icon: PauseCircle, tint: "bg-amber-100 text-amber-700" },
   note: { label: "Designer note", icon: MessageSquareText, tint: "bg-slate-200 text-slate-700" },
   other: { label: "Update", icon: Bell, tint: "bg-slate-200 text-slate-700" },
@@ -55,6 +58,7 @@ const TYPE_FILTERS: { key: TypeFilterKey; label: string }[] = [
   { key: "mention", label: "Mentions" },
   { key: "assigned", label: "Assigned" },
   { key: "approval", label: "Proof answers" },
+  { key: "reply", label: "Customer replies" },
   { key: "hold", label: "On hold" },
   { key: "note", label: "Designer notes" },
 ];

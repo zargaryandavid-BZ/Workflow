@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { createClient } from "@/lib/supabase/client";
 import { fetchRetryingStale404 } from "@/lib/fetch-with-auth";
+import { cn } from "@/lib/utils";
 import type { UserNotification } from "@/lib/user-notifications";
 
 function asNotification(row: Record<string, unknown>): UserNotification | null {
@@ -45,7 +46,7 @@ export function MentionNotificationPopup({
   const enqueue = useCallback(
     (n: UserNotification) => {
       // Only the mentioned teammate — never the person who wrote the note.
-      if (n.type !== "note_mention") return;
+      if (n.type !== "note_mention" && n.type !== "customer_reply") return;
       if (n.user_id !== userId) return;
       if (n.actor_id && n.actor_id === userId) return;
       if (n.read_at) return;
@@ -144,6 +145,8 @@ export function MentionNotificationPopup({
   }
 
   if (!current || typeof document === "undefined") return null;
+  // A customer texted back: same must-acknowledge pop-up, in red.
+  const isReply = current.type === "customer_reply";
 
   return createPortal(
     <div
@@ -154,13 +157,20 @@ export function MentionNotificationPopup({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="mention-popup-title"
-        className="relative mx-auto w-full max-w-xl overflow-hidden rounded-2xl border-4 border-blue-600 bg-white shadow-2xl"
+        className={cn(
+          "relative mx-auto w-full max-w-xl overflow-hidden rounded-2xl border-4 bg-white shadow-2xl",
+          isReply ? "border-red-600" : "border-blue-600"
+        )}
       >
-        <div className="bg-blue-600 px-6 py-4 text-white">
+        <div className={cn("px-6 py-4 text-white", isReply ? "bg-red-600" : "bg-blue-600")}>
           <p className="text-2xl font-bold">
-            {current.actor_name ? `${current.actor_name} mentioned you` : "You were mentioned"}
+            {isReply
+              ? current.title
+              : current.actor_name
+                ? `${current.actor_name} mentioned you`
+                : "You were mentioned"}
           </p>
-          {current.title ? (
+          {current.title && !isReply ? (
             <p className="mt-1 text-base font-medium text-blue-100">Job {current.title}</p>
           ) : null}
         </div>
@@ -180,7 +190,12 @@ export function MentionNotificationPopup({
                 <button
                   type="button"
                   onClick={openJob}
-                  className="rounded-lg border border-blue-300 px-4 py-2.5 text-base font-semibold text-blue-700 hover:bg-blue-50"
+                  className={cn(
+                    "rounded-lg border px-4 py-2.5 text-base font-semibold",
+                    isReply
+                      ? "border-red-300 text-red-700 hover:bg-red-50"
+                      : "border-blue-300 text-blue-700 hover:bg-blue-50"
+                  )}
                 >
                   Seen — open job
                 </button>
@@ -189,7 +204,10 @@ export function MentionNotificationPopup({
                 type="button"
                 onClick={dismiss}
                 autoFocus
-                className="rounded-lg bg-blue-600 px-6 py-2.5 text-base font-bold text-white hover:bg-blue-700"
+                className={cn(
+                  "rounded-lg px-6 py-2.5 text-base font-bold text-white",
+                  isReply ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"
+                )}
               >
                 Seen
               </button>
