@@ -38,6 +38,7 @@ import {
 import { MissingInfoTab } from "./missing-info-tab";
 import { ShippingTab } from "./shipping-tab";
 import { specsHaveShippingCovered } from "@/lib/shipping-covered";
+import { websiteShippingNote } from "@/lib/website-ship-to";
 import { ShippingOnUsSwitch } from "./shipping-covered-panel";
 import { ButtonAutomationBar } from "./button-automation-bar";
 import { FastActionButtonBar } from "./fast-action-button-bar";
@@ -2667,6 +2668,12 @@ export function CardDetailModal({
               onError={(msg) => setSaveError(msg)}
             />
             </>
+          ) : null}
+
+          {tab === "details" && data && websiteShippingNote(data.order.specs) ? (
+            <p className="mb-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              {websiteShippingNote(data.order.specs)}
+            </p>
           ) : null}
 
           {tab === "details" && data && !isViewOnly ? (

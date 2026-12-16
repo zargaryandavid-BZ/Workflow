@@ -32,6 +32,7 @@ import type {
 } from "@/lib/types";
 import { pickupCodeFromSpecs } from "@/lib/pickup-code";
 import { orderHasShippingCovered } from "@/lib/shipping-covered";
+import { websiteShipToForOrder } from "@/lib/website-ship-to";
 
 interface ShippingRpcRow {
   shipping_request_id: string;
@@ -307,11 +308,12 @@ export default async function ShippingPortalPage({
       ? query.session_id
       : null;
 
-  const [artwork, customerFallbacks, clientLabelReady, shippingCovered] = await Promise.all([
+  const [artwork, customerFallbacks, clientLabelReady, shippingCovered, websiteShipTo] = await Promise.all([
     artworkForOrder(row.order_id),
     customerFallbacksForOrder(row.order_id),
     clientLabelReadyForRequest(row.shipping_request_id),
     orderHasShippingCovered(createAdminClient(), row.order_id),
+    row.delivery_address ? Promise.resolve(null) : websiteShipToForOrder(createAdminClient(), row.order_id),
   ]);
 
   const orderDetailRows = buildRespondOrderRows(
@@ -328,7 +330,7 @@ export default async function ShippingPortalPage({
     fedexSelection: row.fedex_selection,
     deliveryAddress: defaultDeliveryAddress(
       row.order_fields,
-      row.delivery_address,
+      row.delivery_address ?? websiteShipTo,
       customerFallbacks
     ),
     deliveryNotes: row.delivery_notes ?? "",
