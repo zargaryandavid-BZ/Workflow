@@ -34,6 +34,11 @@ import {
 import { dieBoardStateByOrder } from "@/lib/die-requests.server";
 import type { DieAlert, DieBoardStatus } from "@/lib/die-request";
 import { orderGroupKey } from "@/lib/ready-to-ship-group";
+import {
+  shipTogetherId,
+  shipTogetherTitles,
+  type ShipTogetherMember,
+} from "@/lib/ship-together";
 
 /** Module-level cache for Supabase signed URLs (1-hour expiry, reused across polls). */
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
@@ -177,6 +182,33 @@ export async function orderCardThumbnails(
   return thumbs;
 }
 
+/** Sets `ship_together_titles` on cards marked to ship with others. Mutates `orders`. */
+async function attachShipTogetherTitles(
+  supabase: SupabaseClient,
+  orders: OrderWithRelations[]
+): Promise<void> {
+  const shipmentIds = [
+    ...new Set(
+      orders.map((o) => shipTogetherId(o.specs)).filter((id): id is string => !!id)
+    ),
+  ];
+  if (shipmentIds.length === 0) return;
+  const { data, error } = await supabase
+    .from("orders")
+    .select("id, title, specs")
+    .eq("tenant_id", orders[0].tenant_id)
+    .is("removed_at", null)
+    .in("specs->>ship_together_id", shipmentIds);
+  if (error) {
+    console.warn("[enrichment] ship together lookup failed:", error.message);
+    return;
+  }
+  const titles = shipTogetherTitles((data ?? []) as ShipTogetherMember[]);
+  for (const order of orders) {
+    if (titles[order.id]) order.ship_together_titles = titles[order.id];
+  }
+}
+
 export async function enrichBoardOrders(
   supabase: SupabaseClient,
   orders: OrderWithRelations[]
@@ -268,6 +300,8 @@ export async function enrichBoardOrders(
           "customer_replied",
           "combo_stock_reply",
         ]),
+
+      attachShipTogetherTitles(supabase, orders),
     ]);
 
   const fieldValuesByOrder: Record<string, Record<string, unknown>> = {};

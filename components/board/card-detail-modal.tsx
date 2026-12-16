@@ -40,6 +40,7 @@ import { ShippingTab } from "./shipping-tab";
 import { specsHaveShippingCovered } from "@/lib/shipping-covered";
 import { websiteShippingNote } from "@/lib/website-ship-to";
 import { ShippingOnUsSwitch } from "./shipping-covered-panel";
+import { ShipTogetherPanel } from "./ship-together-panel";
 import { ButtonAutomationBar } from "./button-automation-bar";
 import { FastActionButtonBar } from "./fast-action-button-bar";
 import { isWaitingApprovalColumn } from "@/lib/waiting-approval-column";
@@ -174,6 +175,8 @@ interface CardDetailModalProps {
   onChanged: (patch?: Partial<OrderWithRelations> & { removed?: boolean }) => void;
   /** Shipping tab changed the request (e.g. FedEx label bought). */
   onShippingUpdated?: (orderId: string, shippingRequest: ShippingRequest) => void;
+  /** Cards were marked / unmarked to ship together. */
+  onShipTogetherChanged?: () => void;
   /** When "view", all fields are read-only and save/upload actions are hidden. */
   mode?: "edit" | "view";
   onLinkCopied?: (message: string) => void;
@@ -347,6 +350,7 @@ export function CardDetailModal({
   currentUserName = "Unknown",
   onChanged,
   onShippingUpdated,
+  onShipTogetherChanged,
   mode = "edit",
   onLinkCopied,
   buttonAutomations = [],
@@ -2700,6 +2704,30 @@ export function CardDetailModal({
                     : prev
                 );
                 onChanged();
+              }}
+            />
+          ) : null}
+
+          {(tab === "details" || tab === "shipping") && data && !isViewOnly ? (
+            <ShipTogetherPanel
+              key={`ship-together-${data.order.id}`}
+              orderId={data.order.id}
+              onSaved={(shipTogetherId) => {
+                setData((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        order: {
+                          ...prev.order,
+                          specs: {
+                            ...((prev.order.specs ?? {}) as Record<string, unknown>),
+                            ship_together_id: shipTogetherId,
+                          },
+                        },
+                      }
+                    : prev
+                );
+                onShipTogetherChanged?.();
               }}
             />
           ) : null}

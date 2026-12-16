@@ -377,6 +377,11 @@ export interface Order {
    * is outside those columns. Used for the on-card queue rank badge.
    */
   queue_rank?: number | null;
+  /**
+   * Computed at query time: titles of the other cards marked "ship together"
+   * with this one (lib/ship-together.ts). Empty / missing = ships alone.
+   */
+  ship_together_titles?: string[];
   /** HP Indigo press this order runs on. Null = no press (e.g. apparel/shipping-only). */
   press?: PressType | null;
   /** 5-step shop-floor status tag, staff-editable from the card. Null = not started. */

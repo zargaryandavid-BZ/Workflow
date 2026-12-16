@@ -34,6 +34,7 @@ import {
   Truck,
   User,
   Factory,
+  Link2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
@@ -1777,6 +1778,20 @@ export function OrderCard({
               </>
             ) : null}
           </p>
+
+          {order.ship_together_titles?.length ? (
+            <div className="mt-1.5">
+              <span
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800"
+                title={`Same box as ${order.ship_together_titles.join(", ")}`}
+              >
+                <Link2 className="h-3 w-3 shrink-0" />
+                <span className="truncate">
+                  Ships with {order.ship_together_titles.join(", ")}
+                </span>
+              </span>
+            </div>
+          ) : null}
 
           {(shippingSign || order.customer?.fedex_account_number) ? (
             <div className="mt-1.5 flex flex-wrap items-center gap-2">

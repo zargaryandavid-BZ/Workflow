@@ -502,6 +502,12 @@ export function describeActivity(log: ActivityLog): string {
         : meta.service
           ? `Shipping on us: staff picked ${String(meta.service)} (billed to our FedEx account)`
           : "Shipping on us turned on — customer only enters their address";
+    case "ship_together": {
+      const others = Array.isArray(meta.with) ? meta.with.map(String) : [];
+      return others.length > 0
+        ? `Marked to ship together with ${others.join(", ")}`
+        : "No longer marked to ship together";
+    }
     case "hold_reason": {
       const reason = meta.reason as string | undefined;
       const col = (meta.columnName as string | undefined) ?? "";
