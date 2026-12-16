@@ -152,6 +152,7 @@ import {
   type WebhookArtworkRef,
 } from "@/lib/webhook-artwork";
 import {
+  ensureDuePastApproval,
   mergeDueSpecsIntoOrderSpecs,
   recomputeDueFromProcessingDays,
   resolveWebhookDue,
@@ -4217,7 +4218,17 @@ async function createSingleWebhookJob(
     ? noteHistoryFromPlainText(productionNotesPlain, "CRM")
     : null;
 
-  const specs: Record<string, unknown> = { skus, ...requestOwnerSpecs, ...dueSpecs };
+  // An exact reorder skips the approval step, so nothing would ever start its
+  // "N working days after approval" clock: no date from the source → start it now.
+  const reorderDue =
+    isExactReorder && !dueDate ? ensureDuePastApproval(dueSpecs, null) : null;
+
+  const specs: Record<string, unknown> = {
+    skus,
+    ...requestOwnerSpecs,
+    ...dueSpecs,
+    ...(reorderDue?.specs ?? {}),
+  };
   // Landed in Missing Info because the order came with no print files → the
   // Missing Info sweep asks the customer for them after a short grace period
   // (lib/auto-missing-info.ts). Only on this NEW card; nothing else changes.
@@ -4435,7 +4446,7 @@ async function createSingleWebhookJob(
       customer_id: customerId,
       tag_id: tagId,
       priority,
-      due_date: dueDate,
+      due_date: reorderDue?.dueDate ?? dueDate,
       specs,
       position: effectivePosition,
       created_by: ownerId,

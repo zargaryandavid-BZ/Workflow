@@ -15,8 +15,8 @@
  *     column positioned before the gate (Start, In Progress, Hold, Missing
  *     Info, Customer Replied, Waiting Approval…) INTO a column at or after the
  *     gate that is not itself an approval / exception (Missing Info) column.
- *   - Only for `due_date_mode = after_approval` cards not yet anchored at an
- *     approval. An order-time date from the CRM / portal is re-anchored to the
+ *   - Only for `due_date_mode = after_approval` cards, or cards with no due date
+ *     at all (default 5 days), not yet anchored at an approval. An order-time date from the CRM / portal is re-anchored to the
  *     move (later only — never shortened); a staff-set date is never replaced.
  *   - Anchor = the time of that move. Same working-day math, label and status
  *     fields as customer approval (materializeAfterApprovalDue).
@@ -25,7 +25,7 @@
  */
 
 import {
-  anchorDueAtApproval,
+  ensureDuePastApproval,
   readOrderDueSpecs,
   type MaterializedDue,
 } from "./due-date.ts";
@@ -77,7 +77,7 @@ export function isPastApprovalMove(args: {
 
 /**
  * Plan the due-date fill for a move. Returns null when nothing should change
- * (not after_approval, already has a due date / status set, or not a
+ * (fixed date, already anchored at an approval, staff-set date, or not a
  * past-approval move).
  */
 export function planDueOnMove(args: {
@@ -89,7 +89,8 @@ export function planDueOnMove(args: {
 }): MaterializedDue | null {
   const { order } = args;
   const due = readOrderDueSpecs(order.specs);
-  if (due.due_date_mode !== "after_approval") return null;
+  // A fixed date stays; a card with no date at all gets one (ensureDuePastApproval).
+  if (due.due_date_mode !== "after_approval" && order.due_date?.trim()) return null;
   // Already anchored at an approval → leave it (re-proofs don't push it).
   if (due.due_anchor_source === "approval") return null;
   if (
@@ -103,7 +104,7 @@ export function planDueOnMove(args: {
   }
   // Moving past approval starts the clock, even when the source already sent
   // an order-time date (Hayk 2026-11-24). Never shortens; staff dates win.
-  return anchorDueAtApproval(
+  return ensureDuePastApproval(
     order.specs,
     order.due_date ?? null,
     args.movedAt ?? new Date()

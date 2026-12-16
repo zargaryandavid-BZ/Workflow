@@ -10,6 +10,7 @@ import {
   recomputeDueFromProcessingDays,
   resolveWebhookDue,
   anchorDueAtApproval,
+  ensureDuePastApproval,
 } from "./due-date.ts";
 
 describe("addWorkingDays", () => {
@@ -280,3 +281,30 @@ describe("anchorDueAtApproval (Hayk 2026-11-24, order 15815)", () => {
   });
 });
 
+describe("ensureDuePastApproval (order 16083)", () => {
+  const at = "2026-12-10T22:44:46Z"; // Thu in Los Angeles
+  it("exact reorder that arrived with no date gets 5 working days", () => {
+    for (const specs of [
+      { due_date_status: "none" },
+      { due_date_mode: "after_approval", due_processing_days: 5, due_date_status: "pending_approval" },
+    ]) {
+      const r = ensureDuePastApproval(specs, null, at);
+      assert.equal(r?.dueDate, "2026-12-17");
+      assert.equal(r?.specs.due_date_status, "set");
+      assert.equal(r?.specs.due_anchor_source, "approval");
+    }
+  });
+  it("keeps the source's own number of days", () => {
+    assert.equal(
+      ensureDuePastApproval({ due_date_mode: "after_approval", due_processing_days: 10 }, null, at)?.dueDate,
+      "2026-12-24"
+    );
+  });
+  it("never touches a fixed or staff-set date", () => {
+    assert.equal(ensureDuePastApproval({ due_date_mode: "fixed" }, "2026-12-18", at), null);
+    assert.equal(
+      ensureDuePastApproval({ due_staff_edited_at: "2026-12-16T18:57:53Z" }, "2026-12-18", at),
+      null
+    );
+  });
+});
