@@ -335,3 +335,23 @@ export function collectLayerIds(order: unknown): string[] {
   }
   return out;
 }
+
+/** True when any pixel of an overlay is visible (alpha > 0). */
+export function rgbaHasInk(rgba: Uint8Array): boolean {
+  for (let i = 3; i < rgba.length; i += 4) {
+    if (rgba[i] !== 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Keep layers that drew something on at least one page. If none did (or
+ * nothing was measured), keep them all — never hide every layer.
+ */
+export function dropBlankLayers(
+  layers: PdfLayer[],
+  inkedIds: Set<string>
+): PdfLayer[] {
+  const kept = layers.filter((layer) => inkedIds.has(layer.id));
+  return kept.length > 0 ? kept : layers;
+}
