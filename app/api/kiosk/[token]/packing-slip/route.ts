@@ -6,7 +6,7 @@ import {
 import { resolveKioskTenant } from "@/lib/kiosk-token";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 /** Kiosk Sender packing slip. */
 export async function POST(

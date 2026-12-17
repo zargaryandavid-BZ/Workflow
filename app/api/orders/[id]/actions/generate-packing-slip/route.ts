@@ -15,7 +15,7 @@ import {
 
 export const runtime = "nodejs";
 // Long enough for layer-preview fetches + PDF generation.
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 function parsePositiveInt(value: unknown, fallback: number): number {
   const n =

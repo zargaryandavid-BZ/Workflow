@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   loadOrderExportData,
@@ -130,6 +131,9 @@ export function packingSlipPartFromOrderNumber(orderNumber: string): number {
   return Number.isFinite(n) && n >= 1 ? n : 1;
 }
 
+/** Longest a slip waits for first-time artwork rendering before printing without it. */
+const ARTWORK_WAIT_MS = 45_000;
+
 /**
  * Stacked print JPEG (Artwork + foil / Spot UV) for the packing slip.
  *
@@ -161,17 +165,39 @@ export async function loadPackingSlipCompositePreviewUrls(
       .eq("id", orderId)
       .maybeSingle();
     if (order?.tenant_id) {
-      await generateApprovalLayerPreviewsForOrder({
+      // First-time rasterize of a many-page Final PDF can take minutes (12 pages
+      // ≈ 2.5 min) — longer than the function limit, so the slip never came back
+      // and every retry started over. Wait at most ARTWORK_WAIT_MS; past that,
+      // print without the missing pictures and let the rasterize finish after
+      // the response so the next print has them.
+      const generation = generateApprovalLayerPreviewsForOrder({
         id: order.id as string,
         title: String(order.title ?? ""),
         tenant_id: order.tenant_id as string,
         specs: (order.specs ?? {}) as never,
-      }).catch((err) =>
+      })
+        .then(() => true)
+        .catch((err) => {
+          console.warn(
+            "[packing-slip] generate layer previews failed:",
+            err instanceof Error ? err.message : err
+          );
+          return true;
+        });
+      const done = await Promise.race([
+        generation,
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), ARTWORK_WAIT_MS)),
+      ]);
+      if (!done) {
         console.warn(
-          "[packing-slip] generate layer previews failed:",
-          err instanceof Error ? err.message : err
-        )
-      );
+          `[packing-slip] artwork still rendering after ${ARTWORK_WAIT_MS / 1000}s for ${orderId}; printing without it`
+        );
+        try {
+          after(() => generation);
+        } catch {
+          // Outside a request scope: the promise still runs while the process lives.
+        }
+      }
     }
 
     const proof = await loadRespondCustomerProofForOrderId(

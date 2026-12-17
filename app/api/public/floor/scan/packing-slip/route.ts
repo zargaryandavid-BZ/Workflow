@@ -6,7 +6,7 @@ import {
 import { resolveFloorTenant } from "@/lib/kiosk-token";
 
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 /** Public Sender packing slip — no staff session. */
 export async function POST(request: Request) {

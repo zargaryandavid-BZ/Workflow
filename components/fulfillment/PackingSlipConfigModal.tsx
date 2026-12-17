@@ -863,7 +863,7 @@ function PackingSlipWizard({
                   setSettingsApplyTo([]);
                 }}
                 disabled={settingsApplyTo.length === 0}
-                className="mb-4 h-11 w-full rounded-lg border border-slate-900 text-[14px] font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-40"
+                className="mb-4 h-11 w-full rounded-lg bg-blue-600 text-[14px] font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
               >
                 Apply to selected boxes
               </button>
