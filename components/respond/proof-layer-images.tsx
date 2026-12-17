@@ -57,6 +57,42 @@ export function ProofLayerImages({
   preSignedLayerUrls?: Record<string, string>;
   onReady?: () => void;
 }) {
+  // Layers whose stored picture is 100% transparent on this page. PDFs keep
+  // the names of layers deleted in an earlier save (order 16037 "Edition
+  // number"); proofs built before the server-side check still list them.
+  const [blankIds, setBlankIds] = useState<Set<string>>(() => new Set());
+  const allNamedIds = preview.layers
+    .filter((layer) => !isUnnamedPdfLayer(layer.name))
+    .map((layer) => layer.id)
+    .join("|");
+  useEffect(() => {
+    setBlankIds(new Set());
+    const ids = allNamedIds ? allNamedIds.split("|") : [];
+    if (ids.length < 2) return;
+    let cancelled = false;
+    void Promise.all(
+      ids.map(async (id) =>
+        (await isLayerPictureBlank(
+          preSignedLayerUrls?.[preSignKey(preview, id)] ??
+            respondLayerPreviewUrl(token, orderId, preview, id)
+        ))
+          ? id
+          : null
+      )
+    ).then((found) => {
+      if (cancelled) return;
+      const blank = found.filter((id): id is string => Boolean(id));
+      // Never hide every layer.
+      if (blank.length > 0 && blank.length < ids.length) {
+        setBlankIds(new Set(blank));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview.fileId, preview.page, preview.rev, allNamedIds, token, orderId]);
+
   // Order plates for display: Artwork/design first, then effects (UV, foil,
   // white…), dieline last. Applies to both the checkboxes and the tiles.
   const namedLayers = useMemo(() => {
@@ -64,9 +100,10 @@ export function ProofLayerImages({
       isPdfArtworkLayer(name) ? 0 : isPdfCutLineLayer(name) ? 2 : 1;
     return preview.layers
       .filter((layer) => !isUnnamedPdfLayer(layer.name))
+      .filter((layer) => !blankIds.has(layer.id))
       .slice()
       .sort((a, b) => rank(a.name) - rank(b.name));
-  }, [preview.layers]);
+  }, [preview.layers, blankIds]);
   // Default-visible layers: the visible design + finishes, but NOT the dieline
   // and NOT the white-ink underprint (which pdf.js paints as a green mess). Both
   // stay toggleable.
@@ -445,4 +482,38 @@ function ProofLayerStack({
       ))}
     </div>
   );
+}
+
+/**
+ * True only when the layer picture loads and every pixel is fully transparent.
+ * Any error (network, CORS, decode) → false, so a layer is never hidden by
+ * mistake.
+ */
+async function isLayerPictureBlank(src: string): Promise<boolean> {
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("load"));
+      img.src = src;
+    });
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!w || !h) return false;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] !== 0) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
