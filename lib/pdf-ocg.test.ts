@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  dropBlankLayers,
+  rgbaHasInk,
   collectLayerIds,
   defaultVisiblePdfLayerIds,
   isDefaultOnPdfLayer,
@@ -114,4 +116,25 @@ test("defaultVisiblePdfLayerIds keeps Artwork on and Spot UV off", () => {
     [...withArtworkLayersAlwaysOn(layers, [])].sort(),
     ["2R"]
   );
+});
+
+test("dropBlankLayers hides layers that drew nothing (leftover names from old saves)", () => {
+  const layers = [
+    { id: "22R", name: "Edition number: SAMPLE 1/1500 (variable data, see CSV)" },
+    { id: "24R", name: "Art (printing, editable)" },
+    { id: "25R", name: "Dieline / trim / guides (NON-PRINTING)" },
+  ];
+  assert.deepEqual(
+    dropBlankLayers(layers, new Set(["24R", "25R"])).map((l) => l.id),
+    ["24R", "25R"]
+  );
+  // Never hide every layer.
+  assert.equal(dropBlankLayers(layers, new Set()).length, 3);
+});
+
+test("rgbaHasInk is false only for a fully transparent overlay", () => {
+  assert.equal(rgbaHasInk(new Uint8Array(16)), false);
+  const px = new Uint8Array(16);
+  px[7] = 255;
+  assert.equal(rgbaHasInk(px), true);
 });

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isUnnamedPdfLayer, defaultVisiblePdfLayerIds, layersFromOptionalContent, mergePdfLayers, parsePdfOcgs, type OcLike, type PdfLayer } from "@/lib/pdf-ocg";
+import { dropBlankLayers, rgbaHasInk, isUnnamedPdfLayer, defaultVisiblePdfLayerIds, layersFromOptionalContent, mergePdfLayers, parsePdfOcgs, type OcLike, type PdfLayer } from "@/lib/pdf-ocg";
 import { installPdfJsMapPolyfills } from "@/lib/pdfjs-map-polyfill";
 import { initPdfjsNode, pdfjsNodeGetDocumentOptions } from "@/lib/pdfjs-node-assets";
 import { wrapPdfJsCanvasFactory } from "@/lib/pdfjs-canvas-cap";
@@ -120,7 +120,7 @@ export async function rasterizePdfLayerPreviews(
 
   const fromOc = oc ? layersFromOptionalContent(oc) : [];
   const allLayers = mergePdfLayers(fromOc, parsePdfOcgs(data.buffer as ArrayBuffer));
-  const layers = allLayers.filter((layer) => !isUnnamedPdfLayer(layer.name));
+  const namedLayers = allLayers.filter((layer) => !isUnnamedPdfLayer(layer.name));
 
   const wanted = [
     ...new Set(
@@ -134,6 +134,11 @@ export async function rasterizePdfLayerPreviews(
   const { maxEdge: MAX_EDGE, dpi: TARGET_DPI } = proofResolution(input.length);
 
   const out: RasterizedLayerPage[] = [];
+  // Layers that draw something on at least one rendered page. Illustrator /
+  // Acrobat keep the NAMES of deleted layers from earlier saves in the file
+  // (order 16037: "Edition number…" was deleted but still declared, used by no
+  // page). Those render 100% blank — don't show them as an empty column.
+  const inkedLayerIds = new Set<string>();
   try {
     for (const pageNum of pageList) {
       console.warn(
@@ -222,16 +227,17 @@ export async function rasterizePdfLayerPreviews(
       const layerPngs: Record<string, Buffer> = {};
       let basePng: Buffer = Buffer.from([]);
 
-      if (layers.length > 0) {
+      if (namedLayers.length > 0) {
         // Base = whatever stays on with every named layer OFF (the always-on
         // artwork). Each layer image is then ONLY the pixels that layer adds,
         // transparent everywhere else — so turning on dieline + foil + ...
         // stacks them all instead of the top opaque image hiding the ones below.
         const base = await renderRgba("none");
         basePng = await encodeRgbaPng(base);
-        for (const layer of layers) {
+        for (const layer of namedLayers) {
           const full = await renderRgba(new Set([layer.id]));
           const delta = ocgOverlayRgba(full, base);
+          if (rgbaHasInk(delta)) inkedLayerIds.add(layer.id);
           layerPngs[layer.id] = await encodeRgbaPng(delta);
         }
       }
@@ -250,6 +256,13 @@ export async function rasterizePdfLayerPreviews(
     await pdf.cleanup();
   }
 
+  const layers = dropBlankLayers(namedLayers, inkedLayerIds);
+  const keep = new Set(layers.map((layer) => layer.id));
+  for (const page of out) {
+    for (const id of Object.keys(page.layerPngs)) {
+      if (!keep.has(id)) delete page.layerPngs[id];
+    }
+  }
   return { layers, pages: out };
 }
 
