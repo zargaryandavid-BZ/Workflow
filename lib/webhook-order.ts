@@ -580,6 +580,12 @@ export interface WebhookOrderPayload extends WebhookDesignerInput, WebhookOwnerI
   customer_phone_digits?: string;
   /** CRM `customers.id` (empty string if unlinked). Stored on card specs. */
   crm_customer_id?: string;
+  /**
+   * Contact person at the customer (CRM first + last name) when
+   * `customer_name` is the company. Stored as specs.customer_person_name and
+   * shown on the card next to the company. Additive.
+   */
+  customer_person_name?: string;
   /** CRM order id — stored on the card for idempotent re-sync. */
   crm_order_id?: string;
   /**
@@ -1273,6 +1279,21 @@ interface WebhookCustomerInfo {
   customerPhone: string | null;
   /** Stored on the order Customer Contact field — phone preferred when both are sent. */
   orderContact: string;
+}
+
+/** Contact person sent by the CRM; null when missing or same as the company. */
+export function customerPersonNameFromPayload(
+  body: Pick<WebhookOrderPayload, "customer_person_name" | "customer_name">
+): string | null {
+  const person =
+    typeof body.customer_person_name === "string"
+      ? body.customer_person_name.trim().replace(/\s+/g, " ")
+      : "";
+  if (!person) return null;
+  const company =
+    typeof body.customer_name === "string" ? body.customer_name.trim() : "";
+  if (company && company.toLowerCase() === person.toLowerCase()) return null;
+  return person.slice(0, 120);
 }
 
 export function parseWebhookCustomerInfo(body: WebhookOrderPayload): WebhookCustomerInfo {
@@ -3198,6 +3219,11 @@ async function refreshExistingOrderDesignerNotes(
       nextSpecs.crm_customer_id = crmCustomerId;
       specsChanged = true;
     }
+    const personName = customerPersonNameFromPayload(body);
+    if (personName && specs.customer_person_name !== personName) {
+      nextSpecs.customer_person_name = personName;
+      specsChanged = true;
+    }
 
     const sourceChannelClean = normalizeSourceChannel(body.source_channel);
     if (sourceChannelClean && specs.source_channel !== sourceChannelClean) {
@@ -3816,6 +3842,8 @@ interface CreateSingleJobParams {
   reorderSource?: ReorderSourceInfo | null;
   /** CRM `customers.id` stamped on specs for matching. */
   crmCustomerId?: string | null;
+  /** Contact person (when customer name is the company) → specs.customer_person_name. */
+  customerPersonName?: string | null;
   /** CRM order id stamped on the card + specs for re-sync. */
   crmOrderId?: string | null;
   item: WebhookItem;
@@ -3983,6 +4011,7 @@ async function createSingleWebhookJob(
     reorderMode = null,
     reorderSource = null,
     crmCustomerId = null,
+    customerPersonName = null,
     crmOrderId = null,
     requestOwnerSpecs,
     designerId,
@@ -4322,6 +4351,9 @@ async function createSingleWebhookJob(
   if (isRush) specs.rush = true;
   if (typeof crmCustomerId === "string" && crmCustomerId.trim()) {
     specs.crm_customer_id = crmCustomerId.trim();
+  }
+  if (typeof customerPersonName === "string" && customerPersonName.trim()) {
+    specs.customer_person_name = customerPersonName.trim();
   }
   const stampedCrmOrderId =
     typeof crmOrderId === "string" && crmOrderId.trim()
@@ -5341,6 +5373,7 @@ export async function createOrderFromWebhook(
       shippingCoveredByBazaar: body.shipping_covered_by_bazaar === true,
       websiteShipTo: websiteShipToSpecs(body.ship_to_address, body.shipping_note),
       crmCustomerId: crmCustomerId ?? "",
+      customerPersonName: customerPersonNameFromPayload(body),
       crmOrderId: crmOrderId ?? "",
       isRush,
       isReorder: body.is_reorder === true,

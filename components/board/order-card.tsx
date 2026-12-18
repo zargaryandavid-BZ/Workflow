@@ -665,6 +665,16 @@ export function OrderCard({
   );
   const displayCustomerName =
     customerName === "there" ? null : customerName;
+  // Contact person at the company (CRM first + last name), shown beside it.
+  const rawPersonName =
+    typeof order.specs?.customer_person_name === "string"
+      ? order.specs.customer_person_name.trim()
+      : "";
+  const customerPersonName =
+    rawPersonName &&
+    rawPersonName.toLowerCase() !== (displayCustomerName ?? "").toLowerCase()
+      ? rawPersonName
+      : null;
   const { email, phone } = customerContactFromOrder(
     order,
     fieldValues,
@@ -1651,6 +1661,11 @@ export function OrderCard({
             {displayCustomerName ? (
               <span className="inline-flex max-w-full items-center justify-start text-left text-[15px] font-bold leading-snug text-slate-900">
                 <span className="min-w-0 truncate">{displayCustomerName}</span>
+              </span>
+            ) : null}
+            {customerPersonName ? (
+              <span className="block max-w-full truncate text-left text-[12.5px] font-medium leading-snug text-slate-600">
+                {customerPersonName}
               </span>
             ) : null}
             {detailParts.length > 0 ||
