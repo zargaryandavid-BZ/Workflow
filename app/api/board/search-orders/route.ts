@@ -238,6 +238,8 @@ export async function GET(req: NextRequest) {
         // Same order's number in the other system (CRM ORD-… / portal BZ-…).
         orParts.push(`specs->>crm_order_number.ilike.${termPattern}`);
         orParts.push(`specs->>portal_order_number.ilike.${termPattern}`);
+        // Contact person at the customer (CRM first + last name).
+        orParts.push(`specs->>customer_person_name.ilike.${termPattern}`);
         if (isCancelledSearchTerm(term)) {
           orParts.push(`specs->>${CRM_CANCELLED_AT_SPEC}.not.is.null`);
         }
@@ -245,6 +247,10 @@ export async function GET(req: NextRequest) {
       if (matchedCustomerIds.length > 0) {
         orParts.push(`customer_id.in.(${matchedCustomerIds.join(",")})`);
       }
+      // Cards with no linked customer (a handful) can only match on their
+      // Customer Name / Contact fields — always hand them to the exact
+      // post-filter below so a name search still finds them (order 16037).
+      if (!isOrderNumberQuery(q)) orParts.push("customer_id.is.null");
       if (matchedOrderIdsFromFields.length > 0) {
         orParts.push(`id.in.(${matchedOrderIdsFromFields.join(",")})`);
       }

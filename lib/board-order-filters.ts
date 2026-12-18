@@ -171,6 +171,9 @@ export function orderMatchesBoardFilters(
         email ?? "",
         phone ?? "",
         order.description ?? "",
+        typeof order.specs?.customer_person_name === "string"
+          ? order.specs.customer_person_name
+          : "",
         orderNumberSearchHaystack(order),
         ...allFieldStrings,
       ]
