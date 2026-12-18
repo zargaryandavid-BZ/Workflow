@@ -85,7 +85,9 @@ function readSecret(request: NextRequest): string | null {
  *   the customer was told when staff marked it ready — 16th St or 306 Boyd St;
  *   null until it is marked ready),
  *   box_count + boxes (the boxes staff entered in the Ready to Ship popup — size
- *   and weight per box — from the newest shipping request; null when none).
+ *   and weight per box — from the newest shipping request; null when none),
+ *   ready_marked_at (when staff last completed the Ready to Ship popup — pickup
+ *   or ship, boxes or not; null when never).
  */
 /**
  * Card due date for the Bazaar portal. Hayk 2026-11-26: the portal must follow
@@ -308,6 +310,11 @@ export async function GET(request: NextRequest) {
   // Optional (additive): boxes staff entered in the Ready to Ship popup (newest
   // shipping request per card). A failure here never fails the export.
   const boxesByOrder = new Map<string, ExportBox[]>();
+  // When staff last completed the Ready to Ship popup for the card (newest
+  // shipping request, pickup or ship, with or without boxes). A "pickup" choice
+  // saves no boxes and may save no address, so without this the Bazaar portal
+  // could not tell the card was marked ready (Hayk 2026-12-18, BZ-827).
+  const readyMarkedByOrder = new Map<string, string>();
   for (let i = 0; i < orderIds.length; i += APPROVAL_CHUNK) {
     const chunk = orderIds.slice(i, i + APPROVAL_CHUNK);
     try {
@@ -317,7 +324,10 @@ export async function GET(request: NextRequest) {
         .eq("tenant_id", tenantId)
         .in("order_id", chunk)
         .order("created_at", { ascending: false });
-      for (const r of (reqs ?? []) as { order_id: string; boxes: unknown }[]) {
+      for (const r of (reqs ?? []) as { order_id: string; boxes: unknown; created_at?: string | null }[]) {
+        if (r.created_at && !readyMarkedByOrder.has(r.order_id)) {
+          readyMarkedByOrder.set(r.order_id, r.created_at);
+        }
         if (boxesByOrder.has(r.order_id)) continue;
         const boxes = exportBoxes(r.boxes);
         if (boxes.length) boxesByOrder.set(r.order_id, boxes);
@@ -357,6 +367,8 @@ export async function GET(request: NextRequest) {
       // Boxes from the Ready to Ship popup (count + size/weight), or null.
       box_count: boxesByOrder.get(order.id)?.length ?? null,
       boxes: boxesByOrder.get(order.id) ?? null,
+      // When the Ready to Ship popup was last completed for the card, or null.
+      ready_marked_at: readyMarkedByOrder.get(order.id) ?? null,
       ...details,
     };
   });
