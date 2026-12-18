@@ -29,6 +29,14 @@ export function orderTagsFromSpecs(
   );
 }
 
+/** Spec keys saveStoredPickup (lib/shipping-settings) writes on a card. */
+const PICKUP_SPEC_KEYS = [
+  "pickup_location",
+  "pickup_hours",
+  "pickup_location_set_at",
+  "pickup_location_explicit",
+] as const;
+
 export async function addOrderTag(
   supabase: SupabaseClient,
   orderId: string,
@@ -36,11 +44,33 @@ export async function addOrderTag(
   tag: string,
   existingSpecs: Record<string, unknown>
 ): Promise<void> {
+  // The pickup address the Ready-to-Ship action saves on the card can land AFTER
+  // the caller read existingSpecs; writing those stale specs back wiped it (BZ-827,
+  // Hayk 2026-12-18 — the Bazaar portal then had no pickup address). Carry over
+  // ONLY the pickup keys from the card's current specs when the caller's copy lacks
+  // them; every other key behaves exactly as before. Read failure → old behaviour.
+  const kept: Record<string, unknown> = {};
+  try {
+    const { data } = await supabase
+      .from("orders")
+      .select("specs")
+      .eq("id", orderId)
+      .eq("tenant_id", tenantId)
+      .maybeSingle();
+    const fresh = (data as { specs?: Record<string, unknown> | null } | null)?.specs;
+    if (fresh && typeof fresh === "object") {
+      for (const k of PICKUP_SPEC_KEYS) {
+        if (!(k in existingSpecs) && fresh[k] !== undefined) kept[k] = fresh[k];
+      }
+    }
+  } catch {
+    // keep old behaviour
+  }
   // Replace any existing action tags with the new one so only the most recent action shows on the card.
   const { error } = await supabase
     .from("orders")
     .update({
-      specs: { ...existingSpecs, tags: [tag] },
+      specs: { ...existingSpecs, ...kept, tags: [tag] },
     })
     .eq("id", orderId)
     .eq("tenant_id", tenantId);
