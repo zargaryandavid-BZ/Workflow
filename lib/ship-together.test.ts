@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  isShipTogetherStageColumn,
   isShippedOrFinishedColumnName,
   planShipTogether,
   shipTogetherTitles,
@@ -55,4 +56,13 @@ test("shipped and finished columns are not open", () => {
   assert.equal(isShippedOrFinishedColumnName("Shipped Boyd"), false);
   assert.equal(isShippedOrFinishedColumnName("To be Shipped "), false);
   assert.equal(isShippedOrFinishedColumnName("Finishing / Converting"), false);
+});
+
+test("ship-together checkboxes only at the ready-to-ship stage (Hayk 2026-12-18)", () => {
+  for (const c of ["🫡 Ready to Ship", "Pickups ", "🚫📦 Not Picked Up", "To be Shipped"]) {
+    assert.equal(isShipTogetherStageColumn(c), true, c);
+  }
+  for (const c of ["Prepress", "Start (Create Order)", "Waiting Approval", "In Production", "Production Completed", "Hold", "Shipped Customer", "Finished: Review Request", null]) {
+    assert.equal(isShipTogetherStageColumn(c), false, String(c));
+  }
 });

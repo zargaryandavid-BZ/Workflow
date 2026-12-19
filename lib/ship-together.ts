@@ -14,6 +14,16 @@ export function shipTogetherId(specs: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+/**
+ * Columns where staff pick which other orders ship / get picked up together:
+ * Ready to Ship, Pickups, Not Picked Up, To be Shipped (Hayk 2026-12-18 — the
+ * checkboxes only belong at the ready-to-ship stage, not in design columns).
+ */
+export function isShipTogetherStageColumn(name: string | null | undefined): boolean {
+  if (typeof name !== "string") return false;
+  return /ready\s*to\s*ship|pick\s*-?\s*ups?\b|not\s+picked\s+up|to\s+be\s+shipped/i.test(name);
+}
+
 /** Columns after which an order no longer needs shipping. */
 export function isShippedOrFinishedColumnName(name: string | null | undefined): boolean {
   return /shipped\s+(to\s+)?customer|finished/i.test(name ?? "");

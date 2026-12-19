@@ -41,6 +41,7 @@ import { specsHaveShippingCovered } from "@/lib/shipping-covered";
 import { websiteShippingNote } from "@/lib/website-ship-to";
 import { ShippingOnUsSwitch } from "./shipping-covered-panel";
 import { ShipTogetherPanel } from "./ship-together-panel";
+import { isShipTogetherStageColumn } from "@/lib/ship-together";
 import { ButtonAutomationBar } from "./button-automation-bar";
 import { FastActionButtonBar } from "./fast-action-button-bar";
 import { isWaitingApprovalColumn } from "@/lib/waiting-approval-column";
@@ -2708,7 +2709,15 @@ export function CardDetailModal({
             />
           ) : null}
 
-          {(tab === "details" || tab === "shipping") && data && !isViewOnly ? (
+          {/* Hayk 2026-12-18: "ship / pick up together" is a Ready-to-Ship-stage
+              decision (which of the customer's other orders go with this pickup or
+              shipment). Showing the checkboxes in every column confused designers,
+              so the panel only appears while the card is in a Ready to Ship /
+              Pickups / Not Picked Up / To be Shipped column. Saved links are kept. */}
+          {(tab === "details" || tab === "shipping") &&
+          data &&
+          !isViewOnly &&
+          isShipTogetherStageColumn(orderColumn?.name) ? (
             <ShipTogetherPanel
               key={`ship-together-${data.order.id}`}
               orderId={data.order.id}
