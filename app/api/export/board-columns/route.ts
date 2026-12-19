@@ -12,6 +12,7 @@ import { respondUrl } from "@/lib/notification-messages";
 import { boardExportDetails } from "@/lib/board-export-details";
 import type { ApprovalRow } from "@/lib/reorder-source";
 import { exportBoxes, storedPickupFromSpecs, type ExportBox } from "@/lib/pickup-location-store";
+import { shipTogetherId } from "@/lib/ship-together";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,9 @@ function readSecret(request: NextRequest): string | null {
  *   box_count + boxes (the boxes staff entered in the Ready to Ship popup — size
  *   and weight per box — from the newest shipping request; null when none),
  *   ready_marked_at (when staff last completed the Ready to Ship popup — pickup
- *   or ship, boxes or not; null when never).
+ *   or ship, boxes or not; null when never). For "ship together" jobs the
+ *   group's newest mark and saved pickup address fill in when the card has none;
+ *   ship_together_with lists the other linked job titles (null when none).
  */
 /**
  * Card due date for the Bazaar portal. Hayk 2026-11-26: the portal must follow
@@ -340,8 +343,94 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Optional (additive): "ship together" groups (Hayk 2026-12-18). Staff mark the
+  // Ready to Ship popup on ONE card of a group; the other linked jobs get no
+  // shipping request and no saved pickup address. Share the group's newest ready
+  // mark + its pickup address with every member, and list the linked job titles.
+  // The Bazaar portal only uses a ready mark while the card ITSELF sits in a
+  // Ready / Pickups column, so a linked job still in Prepress / In Production
+  // keeps showing its own stage. Members may be on another export page, so the
+  // group is looked up tenant-wide. A failure never fails the export.
+  const groupReady = new Map<string, string>();
+  const groupPickup = new Map<string, { location: string; hours: string | null }>();
+  const groupTitles = new Map<string, { id: string; title: string }[]>();
+  try {
+    const groupIds = [
+      ...new Set(
+        ((orders ?? []) as OrderRow[])
+          .map((o) => shipTogetherId(o.specs))
+          .filter((g): g is string => Boolean(g))
+      ),
+    ];
+    for (let i = 0; i < groupIds.length; i += APPROVAL_CHUNK) {
+      const chunk = groupIds.slice(i, i + APPROVAL_CHUNK);
+      const { data: members } = await adminClient
+        .from("orders")
+        .select("id, title, specs")
+        .eq("tenant_id", tenantId)
+        .is("removed_at", null)
+        .in("specs->>ship_together_id", chunk);
+      const memberRows = (members ?? []) as { id: string; title: string; specs: Record<string, unknown> | null }[];
+      const groupOf = new Map<string, string>();
+      for (const m of memberRows) {
+        const g = shipTogetherId(m.specs);
+        if (!g) continue;
+        groupOf.set(m.id, g);
+        const list = groupTitles.get(g) ?? [];
+        list.push({ id: m.id, title: m.title });
+        groupTitles.set(g, list);
+      }
+      const memberIds = [...groupOf.keys()];
+      const markedAt = new Map<string, string>();
+      for (let j = 0; j < memberIds.length; j += APPROVAL_CHUNK) {
+        const { data: reqs } = await adminClient
+          .from("shipping_requests")
+          .select("order_id, created_at")
+          .eq("tenant_id", tenantId)
+          .in("order_id", memberIds.slice(j, j + APPROVAL_CHUNK))
+          .order("created_at", { ascending: false });
+        for (const r of (reqs ?? []) as { order_id: string; created_at: string | null }[]) {
+          if (r.created_at && !markedAt.has(r.order_id)) markedAt.set(r.order_id, r.created_at);
+        }
+      }
+      // Newest mark wins; its card's saved pickup address is preferred.
+      const newestMember = new Map<string, string>();
+      for (const [memberId, at] of markedAt) {
+        const g = groupOf.get(memberId);
+        if (!g) continue;
+        const cur = groupReady.get(g);
+        if (!cur || at > cur) {
+          groupReady.set(g, at);
+          newestMember.set(g, memberId);
+        }
+      }
+      for (const m of memberRows) {
+        const g = groupOf.get(m.id);
+        if (!g) continue;
+        const saved = storedPickupFromSpecs(m.specs);
+        if (!saved) continue;
+        const entry = { location: saved.pickupLocation, hours: saved.pickupHours || null };
+        if (!groupPickup.has(g) || newestMember.get(g) === m.id) groupPickup.set(g, entry);
+      }
+    }
+  } catch (err) {
+    console.error(
+      "[export/board-columns] ship-together lookup failed:",
+      err instanceof Error ? err.message : err
+    );
+  }
+
   const rows = ((orders ?? []) as OrderRow[]).map((order) => {
     const col = columnById.get(order.column_id);
+    const group = shipTogetherId(order.specs);
+    const pickup =
+      pickupByOrder.get(order.id) ?? (group ? groupPickup.get(group) : undefined);
+    const linked = group
+      ? (groupTitles.get(group) ?? [])
+          .filter((m) => m.id !== order.id)
+          .map((m) => m.title)
+          .sort((x, y) => x.localeCompare(y, undefined, { numeric: true }))
+      : [];
     const details = boardExportDetails(
       order.specs,
       approvalsByOrder.get(order.id) ?? [],
@@ -362,13 +451,18 @@ export async function GET(request: NextRequest) {
       // shows it to the partner as "We need: …".
       hold_reason: holdReasonByOrder.get(order.id) ?? null,
       // Where the order waits for pickup (address + hours), or null.
-      pickup_location: pickupByOrder.get(order.id)?.location ?? null,
-      pickup_hours: pickupByOrder.get(order.id)?.hours ?? null,
+      // Own saved address, else the ship-together group's.
+      pickup_location: pickup?.location ?? null,
+      pickup_hours: pickup?.hours ?? null,
       // Boxes from the Ready to Ship popup (count + size/weight), or null.
       box_count: boxesByOrder.get(order.id)?.length ?? null,
       boxes: boxesByOrder.get(order.id) ?? null,
       // When the Ready to Ship popup was last completed for the card, or null.
-      ready_marked_at: readyMarkedByOrder.get(order.id) ?? null,
+      // Own mark, else the ship-together group's newest mark.
+      ready_marked_at:
+        readyMarkedByOrder.get(order.id) ?? (group ? groupReady.get(group) : undefined) ?? null,
+      // Titles of the other jobs marked to ship / be picked up with this one.
+      ship_together_with: linked.length ? linked : null,
       ...details,
     };
   });
