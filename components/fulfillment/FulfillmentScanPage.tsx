@@ -1,5 +1,6 @@
 "use client";
 
+import { ScanProductionNotes } from "@/components/fulfillment/ScanProductionNotes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
@@ -1825,6 +1826,15 @@ export function FulfillmentScanPage({ columns, initialButtons, tenantName, custo
               </p>
               <PinnedSpecTable order={order} specsArr={specsArr} />
             </div>
+          )}
+
+          {order && (
+            <ScanProductionNotes
+              key={order.id}
+              orderId={order.id}
+              scanBase={scanBase}
+              className="order-3"
+            />
           )}
 
           {order && (
