@@ -12,6 +12,7 @@ import { respondUrl } from "@/lib/notification-messages";
 import { boardExportDetails } from "@/lib/board-export-details";
 import type { ApprovalRow } from "@/lib/reorder-source";
 import { exportBoxes, storedPickupFromSpecs, type ExportBox } from "@/lib/pickup-location-store";
+import { shipTogetherId } from "@/lib/ship-together";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,10 @@ function readSecret(request: NextRequest): string | null {
  *   box_count + boxes (the boxes staff entered in the Ready to Ship popup — size
  *   and weight per box — from the newest shipping request; null when none),
  *   ready_marked_at (when staff last completed the Ready to Ship popup — pickup
- *   or ship, boxes or not; null when never).
+ *   or ship, boxes or not; null when never). When the card has none, the
+ *   newest mark and saved pickup address of the same order's other cards, then
+ *   of its "ship together" jobs, fill in;
+ *   ship_together_with lists the other linked job titles (null when none).
  */
 /**
  * Card due date for the Bazaar portal. Hayk 2026-11-26: the portal must follow
@@ -340,8 +344,132 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Optional (additive): share the Ready to Ship mark + pickup address inside a
+  // group of cards (Hayk 2026-12-18 / 12-21). Staff complete the Ready to Ship
+  // popup on ONE card; the other cards get no shipping request and no saved
+  // pickup address, so the Bazaar portal kept them (and, via the least-advanced
+  // line, the whole order) on "Production complete (QC)". Groups:
+  //   • the other cards of the SAME order (BZ-768-1/-2/-3: same
+  //     webhook_order_number, else same crm_order_number), and
+  //   • "ship together" jobs (specs.ship_together_id).
+  // A card's own mark / address always wins; then its order's; then its
+  // ship-together group's. The Bazaar portal only uses a ready mark while the
+  // card ITSELF sits in a Ready / Pickups column, so a card still in Prepress /
+  // In Production keeps showing its own stage. Members may be on another export
+  // page, so groups are looked up tenant-wide. A failure never fails the export.
+  type GroupShare = {
+    ready: Map<string, string>;
+    pickup: Map<string, { location: string; hours: string | null }>;
+    titles: Map<string, { id: string; title: string }[]>;
+  };
+  const specString = (specs: Record<string, unknown> | null, key: string): string | null => {
+    const v = specs?.[key];
+    return typeof v === "string" && v.trim() ? v.trim() : null;
+  };
+  const shareAcross = async (
+    specKey: string,
+    keyOf: (specs: Record<string, unknown> | null) => string | null
+  ): Promise<GroupShare> => {
+    const out: GroupShare = { ready: new Map(), pickup: new Map(), titles: new Map() };
+    try {
+      const groupIds = [
+        ...new Set(
+          ((orders ?? []) as OrderRow[])
+            .map((o) => keyOf(o.specs))
+            .filter((g): g is string => Boolean(g))
+        ),
+      ];
+      for (let i = 0; i < groupIds.length; i += APPROVAL_CHUNK) {
+        const chunk = groupIds.slice(i, i + APPROVAL_CHUNK);
+        const { data: members } = await adminClient
+          .from("orders")
+          .select("id, title, specs")
+          .eq("tenant_id", tenantId)
+          .is("removed_at", null)
+          .in(`specs->>${specKey}`, chunk);
+        const memberRows = (members ?? []) as { id: string; title: string; specs: Record<string, unknown> | null }[];
+        const groupOf = new Map<string, string>();
+        for (const m of memberRows) {
+          const g = keyOf(m.specs);
+          if (!g) continue;
+          groupOf.set(m.id, g);
+          const list = out.titles.get(g) ?? [];
+          list.push({ id: m.id, title: m.title });
+          out.titles.set(g, list);
+        }
+        const memberIds = [...groupOf.keys()];
+        const markedAt = new Map<string, string>();
+        for (let j = 0; j < memberIds.length; j += APPROVAL_CHUNK) {
+          const { data: reqs } = await adminClient
+            .from("shipping_requests")
+            .select("order_id, created_at")
+            .eq("tenant_id", tenantId)
+            .in("order_id", memberIds.slice(j, j + APPROVAL_CHUNK))
+            .order("created_at", { ascending: false });
+          for (const r of (reqs ?? []) as { order_id: string; created_at: string | null }[]) {
+            if (r.created_at && !markedAt.has(r.order_id)) markedAt.set(r.order_id, r.created_at);
+          }
+        }
+        // Newest mark wins; its card's saved pickup address is preferred.
+        const newestMember = new Map<string, string>();
+        for (const [memberId, at] of markedAt) {
+          const g = groupOf.get(memberId);
+          if (!g) continue;
+          const cur = out.ready.get(g);
+          if (!cur || at > cur) {
+            out.ready.set(g, at);
+            newestMember.set(g, memberId);
+          }
+        }
+        for (const m of memberRows) {
+          const g = groupOf.get(m.id);
+          if (!g) continue;
+          const saved = storedPickupFromSpecs(m.specs);
+          if (!saved) continue;
+          const entry = { location: saved.pickupLocation, hours: saved.pickupHours || null };
+          if (!out.pickup.has(g) || newestMember.get(g) === m.id) out.pickup.set(g, entry);
+        }
+      }
+    } catch (err) {
+      console.error(
+        `[export/board-columns] ${specKey} group lookup failed:`,
+        err instanceof Error ? err.message : err
+      );
+    }
+    return out;
+  };
+  const sameOrderKey = (specs: Record<string, unknown> | null) =>
+    specString(specs, "webhook_order_number");
+  const sameCrmKey = (specs: Record<string, unknown> | null) =>
+    specString(specs, "webhook_order_number") ? null : specString(specs, "crm_order_number");
+  const [byOrder, byCrm, byShipTogether] = await Promise.all([
+    shareAcross("webhook_order_number", sameOrderKey),
+    shareAcross("crm_order_number", sameCrmKey),
+    shareAcross("ship_together_id", (specs) => shipTogetherId(specs)),
+  ]);
+  const groupKeys = (specs: Record<string, unknown> | null) => [
+    { share: byOrder, key: sameOrderKey(specs) },
+    { share: byCrm, key: sameCrmKey(specs) },
+    { share: byShipTogether, key: shipTogetherId(specs) },
+  ];
+
   const rows = ((orders ?? []) as OrderRow[]).map((order) => {
     const col = columnById.get(order.column_id);
+    const groups = groupKeys(order.specs);
+    let pickup = pickupByOrder.get(order.id);
+    let readyMarkedAt = readyMarkedByOrder.get(order.id);
+    for (const { share, key } of groups) {
+      if (!key) continue;
+      pickup = pickup ?? share.pickup.get(key);
+      readyMarkedAt = readyMarkedAt ?? share.ready.get(key);
+    }
+    const shipGroup = shipTogetherId(order.specs);
+    const linked = shipGroup
+      ? (byShipTogether.titles.get(shipGroup) ?? [])
+          .filter((m) => m.id !== order.id)
+          .map((m) => m.title)
+          .sort((x, y) => x.localeCompare(y, undefined, { numeric: true }))
+      : [];
     const details = boardExportDetails(
       order.specs,
       approvalsByOrder.get(order.id) ?? [],
@@ -362,13 +490,19 @@ export async function GET(request: NextRequest) {
       // shows it to the partner as "We need: …".
       hold_reason: holdReasonByOrder.get(order.id) ?? null,
       // Where the order waits for pickup (address + hours), or null.
-      pickup_location: pickupByOrder.get(order.id)?.location ?? null,
-      pickup_hours: pickupByOrder.get(order.id)?.hours ?? null,
+      // Own saved address, else the same order's other cards', else the
+      // ship-together group's.
+      pickup_location: pickup?.location ?? null,
+      pickup_hours: pickup?.hours ?? null,
       // Boxes from the Ready to Ship popup (count + size/weight), or null.
       box_count: boxesByOrder.get(order.id)?.length ?? null,
       boxes: boxesByOrder.get(order.id) ?? null,
       // When the Ready to Ship popup was last completed for the card, or null.
-      ready_marked_at: readyMarkedByOrder.get(order.id) ?? null,
+      // Own mark, else the same order's newest mark, else the ship-together
+      // group's newest mark.
+      ready_marked_at: readyMarkedAt ?? null,
+      // Titles of the other jobs marked to ship / be picked up with this one.
+      ship_together_with: linked.length ? linked : null,
       ...details,
     };
   });
