@@ -4,6 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
 import { prepressReleaseBlocked } from "@/lib/prepress-release-guard.server";
 import { logActivity } from "@/lib/automation";
+import {
+  appendNoteEntry,
+  parseNoteHistory,
+  serializeNoteHistory,
+} from "@/lib/note-history";
 import { fireNotificationRules } from "@/lib/fire-notification-rules";
 import { isInvoiceTriggerStage, notifyCrmOrderFulfilled } from "@/lib/net-terms-fulfill";
 import { notifyCustomerOrderFinished } from "@/lib/finished-order-sms";
@@ -25,6 +30,8 @@ export async function POST(
 
   const body = (await request.json().catch(() => ({}))) as {
     order_id?: string;
+    /** Reprint button: what was the problem (required). */
+    reason?: string;
   };
   const orderId = body.order_id?.trim();
   if (!orderId) {
@@ -54,7 +61,7 @@ export async function POST(
   // Verify the order exists and belongs to this tenant.
   const { data: order } = await supabase
     .from("orders")
-    .select("id, column_id, removed_at")
+    .select("id, column_id, removed_at, specs")
     .eq("id", orderId)
     .eq("tenant_id", tenantId)
     .maybeSingle();
@@ -67,6 +74,51 @@ export async function POST(
       { error: "Removed orders cannot be moved" },
       { status: 400 }
     );
+  }
+
+  // Reprint button: tag the card Reprint and save the problem in Production
+  // notes (author + time) — the same tag and note thread the card already uses.
+  const isReprint = (button as { reprint?: boolean }).reprint === true;
+  const reprintReason =
+    typeof body.reason === "string" ? body.reason.trim().slice(0, 1000) : "";
+  if (isReprint) {
+    if (!reprintReason) {
+      return NextResponse.json(
+        { error: "Please write what the problem was." },
+        { status: 400 }
+      );
+    }
+    const specs =
+      order.specs && typeof order.specs === "object" && !Array.isArray(order.specs)
+        ? (order.specs as Record<string, unknown>)
+        : {};
+    const author = ctx.fullName?.trim() || ctx.email?.trim() || "Someone";
+    const productionNotes = serializeNoteHistory(
+      appendNoteEntry(
+        parseNoteHistory(
+          typeof specs.production_notes === "string" ? specs.production_notes : null
+        ),
+        `Reprint: ${reprintReason}`,
+        author
+      )
+    );
+    const { error: reprintError } = await supabase
+      .from("orders")
+      .update({
+        specs: { ...specs, reprint: true, production_notes: productionNotes },
+      })
+      .eq("id", orderId)
+      .eq("tenant_id", tenantId);
+    if (reprintError) {
+      return NextResponse.json({ error: reprintError.message }, { status: 500 });
+    }
+    await logActivity(supabase, {
+      tenantId,
+      orderId,
+      actor: ctx.userId,
+      action: "reprint_requested",
+      metadata: { reason: reprintReason, button: button.name },
+    });
   }
 
   // No-op if already in the destination column.

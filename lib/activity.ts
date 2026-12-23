@@ -508,6 +508,10 @@ export function describeActivity(log: ActivityLog): string {
         ? `Marked to ship together with ${others.join(", ")}`
         : "No longer marked to ship together";
     }
+    case "reprint_requested": {
+      const reason = meta.reason as string | undefined;
+      return reason ? `Sent to reprint: ${reason}` : "Sent to reprint";
+    }
     case "hold_reason": {
       const reason = meta.reason as string | undefined;
       const col = (meta.columnName as string | undefined) ?? "";

@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     visibility_roles?: string[];
     visibility_users?: string[];
     notification_rule_id?: string | null;
+    reprint?: boolean;
     enabled?: boolean;
   };
 
@@ -103,6 +104,8 @@ export async function POST(request: Request) {
       visibility_roles: body.visibility_roles ?? [],
       visibility_users: body.visibility_users ?? [],
       notification_rule_id: body.notification_rule_id ?? null,
+      // Only sent when on, so saving still works before the reprint migration.
+      ...(body.reprint === true ? { reprint: true } : {}),
       enabled: body.enabled ?? true,
       position: ((last as { position: number } | null)?.position ?? -1) + 1,
     })

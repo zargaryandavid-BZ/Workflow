@@ -303,6 +303,7 @@ function ButtonEditor({
   const [notificationRuleId, setNotificationRuleId] = useState(
     button?.notification_rule_id ?? ""
   );
+  const [reprint, setReprint] = useState(Boolean(button?.reprint));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -331,6 +332,7 @@ function ButtonEditor({
       visibility_roles: visibility.roles,
       visibility_users: visibility.userIds,
       notification_rule_id: notificationRuleId || null,
+      reprint,
     };
 
     const res = await fetch(
@@ -492,6 +494,23 @@ function ButtonEditor({
               ))}
           </Select>
         </div>
+
+        {/* Reprint */}
+        <label className="flex items-start gap-2 rounded-md border border-slate-200 px-3 py-2">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={reprint}
+            onChange={(e) => setReprint(e.target.checked)}
+          />
+          <span className="text-sm text-slate-700">
+            <span className="font-medium">Reprint button</span>
+            <span className="block text-xs text-slate-500">
+              On click, asks &quot;What was the problem?&quot;, tags the card
+              Reprint and saves the problem in Production notes, then moves it.
+            </span>
+          </span>
+        </label>
 
         {error ? (
           <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-600">

@@ -1399,6 +1399,10 @@ Update button.
 
 Delete button.
 
+### Reprint button (`fast_action_buttons.reprint`)
+
+Migration `20261223000000_fast_action_reprint.sql`. In Settings → Button Automation, a Fast button with **Reprint button** ticked (e.g. "Reprint", shown in the columns after production, destination Prepress) opens `components/board/reprint-reason-popup.tsx` on the job ticket: "What was the problem?" (required, quick chips + text). `POST /api/fast-action-buttons/[id]/trigger` with `{ order_id, reason }` then sets the existing **Reprint** tag (`specs.reprint = true`), appends `Reprint: <problem>` to **Production notes** (`specs.production_notes`, author + time; also shown on the Scan page), logs `reprint_requested` ("Sent to reprint: …") and moves the card like any Fast button (timers, history, notifications). Without a reason the trigger returns 400. Before the migration the option is not saved and other buttons work as before.
+
 ### `POST /api/fast-action-buttons/[id]/trigger`
 
 Trigger a button action on a given order.

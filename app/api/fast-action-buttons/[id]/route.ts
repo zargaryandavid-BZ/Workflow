@@ -25,6 +25,7 @@ export async function PATCH(
     visibility_roles?: string[];
     visibility_users?: string[];
     notification_rule_id?: string | null;
+    reprint?: boolean;
     enabled?: boolean;
     position?: number;
   };
@@ -73,6 +74,10 @@ export async function PATCH(
   if (body.visibility_roles !== undefined) updates.visibility_roles = body.visibility_roles;
   if (body.visibility_users !== undefined) updates.visibility_users = body.visibility_users;
   if ("notification_rule_id" in body) updates.notification_rule_id = body.notification_rule_id ?? null;
+  // Only written when it changes, so other edits still save before the reprint migration.
+  if (typeof body.reprint === "boolean" && body.reprint !== Boolean(existing.reprint)) {
+    updates.reprint = body.reprint;
+  }
   if (body.enabled !== undefined) updates.enabled = body.enabled;
   if (body.position !== undefined) updates.position = body.position;
 

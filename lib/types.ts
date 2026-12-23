@@ -651,6 +651,9 @@ export interface FastActionButton {
   /** @deprecated Use visibility_mode / visibility_roles / visibility_users */
   visible_to_roles: string[];
   notification_rule_id: string | null;
+  /** Reprint button: asks what the problem was, tags the card Reprint and
+   *  saves the problem in Production notes before moving it. */
+  reprint?: boolean;
   enabled: boolean;
   position: number;
   created_at: string;
