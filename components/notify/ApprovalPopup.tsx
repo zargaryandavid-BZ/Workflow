@@ -241,6 +241,7 @@ export function ApprovalPopup({
       const { ok, data } = await postJsonWithTimeout<{
         error?: string;
         warning?: string | null;
+        queued?: boolean;
       }>(
         "/api/notifications/send",
         {
@@ -291,6 +292,10 @@ export function ApprovalPopup({
       }
       if (isManual) {
         onSent("Saved — manual follow-up");
+      } else if (data.queued) {
+        onSent(
+          "Waiting to send — it goes to the customer as soon as the proof picture is ready"
+        );
       } else if (channel === "both") {
         onSent(`Approval request sent via Email + SMS to ${customerName}`);
       } else if (channel === "email") {

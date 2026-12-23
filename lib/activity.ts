@@ -613,6 +613,10 @@ export function describeActivity(log: ActivityLog): string {
     }
     case "missing_info_saved":
       return "Missing info note saved";
+    case "approval_queued":
+      return "Approval waiting for the proof picture (not sent yet)";
+    case "approval_send_delayed":
+      return "Approval still not sent · sender was told";
     case "customer_notified":
       return "Customer notified";
     case "info_submitted":

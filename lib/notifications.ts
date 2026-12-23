@@ -24,6 +24,12 @@ import {
 } from "@/lib/notification-messages";
 import { getMessageTemplates } from "@/lib/message-templates.server";
 import { isProofGateSendTenant } from "@/lib/proof-gate";
+import {
+  buildHeldApprovalMetadata,
+  isHeldApprovalLate,
+  parseHeldApprovalSend,
+  type HeldApprovalSend,
+} from "@/lib/held-approval-send";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   formatOrderProductLabel,
@@ -847,6 +853,73 @@ export async function dispatchNotification(
  * chosen channel. `channel: "none"` records the request without sending (the
  * staff member chose to skip / notify manually).
  */
+/** Tell the sender when a held approval has not gone out after this long. */
+const HELD_APPROVAL_ALERT_MS = 10 * 60 * 1000;
+
+/**
+ * What staff typed in the send screen for a held approval. The notification row
+ * has no place for it, so createNotification keeps it on the approval_queued
+ * activity entry. Without it a held send only knew the saved customer contact:
+ * cards with no linked customer never sent (16037-1 / 16099-1, 2026-12-17).
+ */
+async function loadHeldApprovalSend(
+  admin: Client,
+  row: { id: string; order_id: string }
+): Promise<HeldApprovalSend | null> {
+  const { data, error } = await admin
+    .from("activity_log")
+    .select("metadata")
+    .eq("action", "approval_queued")
+    .contains("metadata", { notificationIds: [row.id] })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    // Never guess: sending without the typed contact could reach the wrong
+    // person. Skip this run; the next one tries again.
+    throw new Error(`held send details: ${error.message}`);
+  }
+  return parseHeldApprovalSend(
+    (data as { metadata?: unknown } | null)?.metadata,
+    row.id
+  );
+}
+
+/** One pop-up per held approval; the activity entry is the "already told" mark. */
+async function alertHeldApproval(
+  admin: Client,
+  row: JobNotification,
+  order: Order,
+  reason: string | null
+): Promise<void> {
+  const { data: already, error } = await admin
+    .from("activity_log")
+    .select("id")
+    .eq("order_id", row.order_id)
+    .eq("action", "approval_send_delayed")
+    .contains("metadata", { notificationId: row.id })
+    .limit(1);
+  if (error || (already ?? []).length > 0) return;
+  const { notifyApprovalNotSent } = await import("@/lib/user-notifications");
+  const told = await notifyApprovalNotSent({
+    client: admin,
+    tenantId: row.tenant_id,
+    orderId: order.id,
+    orderTitle: order.title,
+    senderId: row.created_by,
+    ownerId: order.created_by ?? null,
+    reason,
+  });
+  if (!told) return;
+  await logActivity(admin, {
+    tenantId: row.tenant_id,
+    orderId: order.id,
+    actor: null,
+    action: "approval_send_delayed",
+    metadata: { notificationId: row.id, reason },
+  });
+}
+
 /**
  * Beta gated-send: deliver approval links that were held back until the proof
  * was ready. Finds pending customer_approval notifications for tenants opted
@@ -887,8 +960,24 @@ export async function deliverQueuedApprovalsWhenReady(
       .maybeSingle();
     if (!order) continue;
 
+    const note = row as unknown as JobNotification;
+    const alertIfLate = async (reason: string | null) => {
+      if (!isHeldApprovalLate(note.created_at, HELD_APPROVAL_ALERT_MS)) return;
+      try {
+        await alertHeldApproval(admin, note, order as Order, reason);
+      } catch (alertErr) {
+        console.error(
+          "[proof-gate] held approval alert failed:",
+          alertErr instanceof Error ? alertErr.message : alertErr
+        );
+      }
+    };
+
     // Only send once the light proof exists AND matches the current Final file.
-    if (!(await isStoredProofFresh(order as Order))) continue;
+    if (!(await isStoredProofFresh(order as Order))) {
+      await alertIfLate(null);
+      continue;
+    }
 
     const { data: tenant } = await admin
       .from("tenants")
@@ -897,14 +986,36 @@ export async function deliverQueuedApprovalsWhenReady(
       .maybeSingle();
 
     try {
+      const held = await loadHeldApprovalSend(admin, note);
+      let messageBody: string | null = null;
+      if (held?.messageBody) {
+        const link = await resolveCustomerApprovalActionUrl(
+          admin,
+          order as Order,
+          note.token
+        );
+        messageBody = injectApprovalLink(held.messageBody, link);
+      }
       const delivery = await deliverNotification(admin, {
-        notification: row as unknown as JobNotification,
+        notification: note,
         order: order as Order,
         tenantName: (tenant?.name as string) ?? "",
         channel: row.channel as "email" | "sms" | "both",
         staffNote: (row.staff_note as string | null) ?? null,
+        toEmail: held?.toEmail,
+        toPhone: held?.toPhone,
+        ccEmails: held?.ccEmails,
+        extraSmsPhones: held?.extraSmsPhones,
+        saveCcToAccount: held?.saveCcToAccount,
+        saveContact: held?.saveContact,
+        subject: held?.subject,
+        messageBody,
         actorUserId: (row.created_by as string | null) ?? null,
       });
+      if (!delivery.sent) {
+        console.error("[proof-gate] held approval not sent:", delivery.error);
+        await alertIfLate(delivery.error ?? null);
+      }
       if (delivery.sent) {
         delivered += 1;
         // The held link just went out: now the Bazaar portal can have it too.
@@ -929,6 +1040,7 @@ export async function deliverQueuedApprovalsWhenReady(
         "[proof-gate] queued approval delivery failed:",
         err instanceof Error ? err.message : err
       );
+      await alertIfLate(null);
     }
   }
   return { delivered, checked };
@@ -1152,7 +1264,20 @@ export async function createNotification(
       orderId: params.order.id,
       actor: params.createdBy ?? null,
       action: "approval_queued",
-      metadata: { channel: params.channel },
+      metadata: buildHeldApprovalMetadata({
+        channel: params.channel,
+        notificationId: notification.id as string,
+        siblingNotificationIds: extraNotificationIds,
+        toEmail: params.toEmail,
+        toPhone: params.toPhone,
+        ccEmails: params.ccEmails,
+        extraSmsPhones: params.extraSmsPhones,
+        saveCcToAccount: params.saveCcToAccount,
+        saveContact: params.saveContact,
+        subject: params.subject,
+        messageBody:
+          params.channel === "sms" ? null : params.messageBody,
+      }),
     });
   } else if (
     params.channel === "email" ||
@@ -1288,7 +1413,7 @@ export async function createNotification(
     }
   }
 
-  return { notification, actionUrl, warning };
+  return { notification, actionUrl, warning, queued: gateQueued };
 }
 
 /**

@@ -424,3 +424,41 @@ export async function notifySentBackFromPrepress(params: {
   }
   return rows.length;
 }
+
+/**
+ * A customer approval is still held after several minutes. Must-acknowledge
+ * pop-up (same as an @mention) for whoever sent it, else the card's owner, so a
+ * proof never sits unsent without anyone knowing (Hayk 2026-12-23).
+ * Returns true when someone was told.
+ */
+export async function notifyApprovalNotSent(params: {
+  client: NotifyClient;
+  tenantId: string;
+  orderId: string;
+  orderTitle: string;
+  senderId: string | null;
+  ownerId: string | null;
+  reason: string | null;
+}): Promise<boolean> {
+  const userId = params.senderId || params.ownerId;
+  if (!userId) return false;
+  const short = formatShortOrderNumber(params.orderTitle) || params.orderTitle;
+  const why = params.reason?.trim()
+    ? trimSnippet(params.reason, 200)
+    : "The proof picture is still not ready. Check the Final PDF, then send it again from the Approval tab.";
+  const { error } = await params.client.from("user_notifications").insert({
+    tenant_id: params.tenantId,
+    user_id: userId,
+    type: "note_mention",
+    title: `${short}: the customer has NOT received the proof yet`,
+    body: why,
+    order_id: params.orderId,
+    actor_id: null,
+    actor_name: "Approval sending",
+  });
+  if (error) {
+    console.error("[user-notifications] approval not sent insert failed:", error.message);
+    return false;
+  }
+  return true;
+}
