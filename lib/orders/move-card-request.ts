@@ -18,7 +18,11 @@ const UUID_RE =
 /** Optional note posted to the card's Internal notes when it is parked on Hold (Pulse "Send Back"). */
 export type MoveCardNote = { text: string; author: string; date?: string };
 
-export type MoveCardRequest = { orderId: string; toColumn: string; note?: MoveCardNote };
+/**
+ * Pulse "Reprint": the same job goes back to Prepress to be made again. `text` is the problem; the card gets the Reprint
+ * tag and a "Reprint: …" Production note, like the board's Reprint Fast button.
+ */
+export type MoveCardRequest = { orderId: string; toColumn: string; note?: MoveCardNote; reprint?: MoveCardNote };
 
 export type ParsedMoveCardBody =
   | { ok: true; value: MoveCardRequest }
@@ -40,7 +44,14 @@ export function parseMoveCardBody(body: unknown): ParsedMoveCardBody {
     return { ok: false, error: "order_id must be the Workflow card id (uuid)" };
   }
   const note = parseMoveCardNote(b.note);
-  return { ok: true, value: { orderId, toColumn, ...(note ? { note } : {}) } };
+  const reprint = parseMoveCardNote(b.reprint);
+  if (b.reprint !== undefined && b.reprint !== null && !reprint) {
+    return { ok: false, error: "reprint.text (what was the problem) is required" };
+  }
+  if (reprint && normalizeColumnName(toColumn) !== normalizeColumnName(MOVE_CARD_FROM_COLUMN)) {
+    return { ok: false, error: `A reprint goes back to "${MOVE_CARD_FROM_COLUMN}"` };
+  }
+  return { ok: true, value: { orderId, toColumn, ...(note ? { note } : {}), ...(reprint ? { reprint } : {}) } };
 }
 
 /** Text is capped; an unparseable date is dropped so the note is stamped "now". */
@@ -77,15 +88,23 @@ export type IntegrationMoveDecision =
  *   - "Bring back to Prepress":    In Production → Prepress
  *   - "Send Back" (with a reason): Prepress → Hold
  *   - "Packed":                    In Production / Outsource → Production Completed
+ *   - "Reprint" (with a reason):   any column → Prepress (a finished / shipped job is made again)
  * (The tenant secret can already read the whole board; it must not be able to shuffle cards anywhere.)
  */
 export function decideIntegrationMove(
   fromName: string,
-  toName: string
+  toName: string,
+  opts: { reprint?: boolean } = {}
 ): IntegrationMoveDecision {
   const from = normalizeColumnName(fromName);
   const to = normalizeColumnName(toName);
   const prepress = normalizeColumnName(MOVE_CARD_FROM_COLUMN);
+  if (opts.reprint) {
+    if (to !== prepress) {
+      return { allowed: false, status: 403, error: `A reprint can only go back to "${MOVE_CARD_FROM_COLUMN}"` };
+    }
+    return from === to ? { allowed: true, already: true } : { allowed: true, already: false };
+  }
   const production = normalizeColumnName(MOVE_CARD_TO_COLUMN);
   const toHold = isHoldColumn({ name: toName });
   if (to === normalizeColumnName(MOVE_CARD_DONE_COLUMN)) {
