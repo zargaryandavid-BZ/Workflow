@@ -39,6 +39,12 @@ describe("order card export", () => {
   it("carries the card's spec fields, SKUs, owner/designer and due date", () => {
     const c = orderCardExport(base);
     assert.equal(c.order_number, "W449-1");
+    assert.equal(c.crm_order_number, null);
+    // The website / CRM order the card came from goes along (Pulse shows it beside the job number).
+    const withCrm = orderCardExport({ ...base, order: { ...base.order, specs: { crm_order_number: " ORD-2026-16097 " } } });
+    assert.equal(withCrm.crm_order_number, "ORD-2026-16097");
+    const bad = orderCardExport({ ...base, order: { ...base.order, specs: { crm_order_number: "<b>x</b>" } } });
+    assert.equal(bad.crm_order_number, null);
     assert.equal(c.due_date, "2026-10-28");
     assert.equal(c.designer, "Har Unusyan");
     assert.equal(c.owner, null);

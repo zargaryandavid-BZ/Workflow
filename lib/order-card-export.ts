@@ -6,8 +6,10 @@
  * contact details (email / phone) and any pricing.
  */
 
+import { parseLinkedOrderNumber } from "./order-linked-numbers.ts";
+
 export type OrderCardSource = {
-  order: { id: string; title: string; due_date: string | null };
+  order: { id: string; title: string; due_date: string | null; specs?: Record<string, unknown> | null };
   columnName: string;
   tagName: string | null;
   specRows: { label: string; value: string }[];
@@ -34,6 +36,8 @@ export type OrderCardSource = {
 export type OrderCardExport = {
   order_id: string;
   order_number: string;
+  /** The website / CRM order this card came from ("ORD-2026-16097"), shown as "16097" beside the card number. */
+  crm_order_number: string | null;
   column_name: string;
   customer_name: string | null;
   owner: string | null;
@@ -74,6 +78,7 @@ export function orderCardExport(src: OrderCardSource): OrderCardExport {
   return {
     order_id: src.order.id,
     order_number: src.order.title,
+    crm_order_number: parseLinkedOrderNumber(src.order.specs?.crm_order_number),
     column_name: src.columnName,
     customer_name: text(src.customerName),
     owner: text(src.ownerName),
