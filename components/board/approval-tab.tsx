@@ -674,6 +674,19 @@ export function ApprovalTab({
         time: note.created_at,
       };
     }
+    // Held until the proof picture is ready — the customer has NOT got it yet.
+    if (
+      note.status === "pending" &&
+      (note.channel === "email" ||
+        note.channel === "sms" ||
+        note.channel === "both")
+    ) {
+      return {
+        label: `🕒 Not sent yet · waiting for the proof · ${channelLabel(note.channel)}`,
+        className: "text-red-600",
+        time: note.created_at,
+      };
+    }
     if (note.status === "sent" || note.status === "pending") {
       return {
         label: `⏳ Waiting · ${channelLabel(note.channel)}`,

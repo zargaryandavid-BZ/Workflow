@@ -90,7 +90,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { notification, actionUrl, warning } = await createNotification(
+    const { notification, actionUrl, warning, queued } = await createNotification(
       supabase,
       {
         order: order as Order,
@@ -121,6 +121,7 @@ export async function POST(request: Request) {
       token: notification.token,
       actionUrl,
       warning,
+      queued,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to notify";
