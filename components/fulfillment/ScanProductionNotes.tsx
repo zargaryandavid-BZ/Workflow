@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ScanNote, ScanProductionNotes } from "@/lib/scan-production-notes";
 
@@ -17,6 +18,9 @@ const KIND_TONE: Record<ScanNote["kind"], string> = {
   step: "bg-slate-100 text-slate-700 ring-slate-200",
   status: "bg-rose-50 text-rose-800 ring-rose-200",
 };
+
+/** The operator's choice (open / minimised) is kept on this device for every ticket. */
+const COLLAPSE_KEY = "scan-production-notes-collapsed";
 
 function shortWhen(iso: string): string {
   if (!iso) return "";
@@ -52,6 +56,27 @@ export function ScanProductionNotes({
 }) {
   const [data, setData] = useState<ScanProductionNotes | null>(null);
   const [loading, setLoading] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === "1");
+    } catch {
+      /* private mode: stays open */
+    }
+  }, []);
+
+  function toggle() {
+    setCollapsed((was) => {
+      const next = !was;
+      try {
+        window.localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -81,18 +106,35 @@ export function ScanProductionNotes({
 
   return (
     <div className={cn("shrink-0 border-b border-slate-100 px-4 py-3", className)}>
-      <div className="mb-1.5 flex items-center gap-2">
-        <p className="text-[11px] md:text-[12px] font-semibold uppercase tracking-wide text-slate-400">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={!collapsed}
+        className={cn("flex w-full items-center gap-2 text-left", !collapsed && "mb-1.5")}
+      >
+        <span className="text-[11px] md:text-[12px] font-semibold uppercase tracking-wide text-slate-400">
           Production &amp; operator notes
-        </p>
+        </span>
+        {!loading && notes.length > 0 ? (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] md:text-[11px] font-semibold text-amber-800">
+            {notes.length}
+          </span>
+        ) : null}
         {data?.pulseStatus ? (
           <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] md:text-[11px] font-semibold text-white">
             Pulse: {data.pulseStatus}
           </span>
         ) : null}
-      </div>
+        <span className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-[12px] md:text-[13px] font-medium text-slate-500 hover:bg-slate-100">
+          {collapsed ? "Show" : "Minimise"}
+          <ChevronDown
+            className={cn("h-4 w-4 transition-transform", !collapsed && "rotate-180")}
+            aria-hidden
+          />
+        </span>
+      </button>
 
-      {loading ? (
+      {collapsed ? null : loading ? (
         <p className="text-[12px] md:text-[13px] text-slate-400">Loading notes…</p>
       ) : (
         <>
