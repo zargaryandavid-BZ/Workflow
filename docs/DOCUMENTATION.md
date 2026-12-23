@@ -1013,6 +1013,10 @@ Full card details for specific cards (companion to `board-columns`, which only l
 
 ---
 
+### `POST /api/export/move-card`
+
+Pulse moves a card. Body `{ order_id, to_column, note?, reprint? }`, same secret header. Allowed: Prepress ⇄ In Production, Prepress → Hold (`note` goes to Internal notes), In Production / Outsource → Production Completed, and **Reprint**: with `reprint: { text, author }` a card in any column goes back to Prepress, gets the Reprint tag (`specs.reprint`) and a `Reprint: <text>` Production note, and logs `reprint_requested` — the same result as the board's Reprint Fast button. Anything else: 403 / 409.
+
 ## Orders
 
 ### `POST /api/orders`

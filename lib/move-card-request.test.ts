@@ -85,3 +85,23 @@ test("Pulse Packed: In Production / Outsource → Production Completed only", ()
   const elsewhere = decideIntegrationMove("In Production", "Shipped Boyd");
   assert.equal(elsewhere.allowed === false && elsewhere.status, 403);
 });
+
+test("Pulse Reprint: any column → Prepress with a reason; nowhere else", () => {
+  assert.deepEqual(decideIntegrationMove("Production Completed", "Prepress", { reprint: true }), { allowed: true, already: false });
+  assert.deepEqual(decideIntegrationMove("Shipped Customer", "Prepress", { reprint: true }), { allowed: true, already: false });
+  assert.deepEqual(decideIntegrationMove("Prepress", "Prepress", { reprint: true }), { allowed: true, already: true });
+  const elsewhere = decideIntegrationMove("Production Completed", "In Production", { reprint: true });
+  assert.equal(elsewhere.allowed === false && elsewhere.status, 403);
+  // Without the reprint flag a finished card still cannot be moved.
+  const plain = decideIntegrationMove("Production Completed", "Prepress");
+  assert.equal(plain.allowed === false && plain.status, 409);
+});
+
+test("parseMoveCardBody: reprint needs a reason and Prepress as the target", () => {
+  const ok = parseMoveCardBody({ order_id: ID, to_column: "Prepress", reprint: { text: " Damaged ", author: "A B" } });
+  assert.equal(ok.ok && ok.value.reprint?.text, "Damaged");
+  assert.equal(parseMoveCardBody({ order_id: ID, to_column: "Prepress", reprint: { text: "  " } }).ok, false);
+  assert.equal(parseMoveCardBody({ order_id: ID, to_column: "In Production", reprint: { text: "x" } }).ok, false);
+  const none = parseMoveCardBody({ order_id: ID, to_column: "Prepress" });
+  assert.equal(none.ok && none.value.reprint, undefined);
+});

@@ -9,6 +9,8 @@ import { performOrderMove } from "@/lib/orders/move-order.server";
 import { appendInternalNote } from "@/lib/orders/internal-note.server";
 import { notifySentBackFromPrepress } from "@/lib/user-notifications";
 import { isHoldColumn } from "@/lib/hold-column";
+import { logActivity } from "@/lib/automation";
+import { appendNoteEntry, parseNoteHistory, serializeNoteHistory } from "@/lib/note-history";
 import {
   decideIntegrationMove,
   findColumnByName,
@@ -34,7 +36,9 @@ function readSecret(request: NextRequest): string | null {
  *          "note": { "text": "…", "author": "Pulse user", "date": "<ISO>" }   // optional, Hold only }
  *
  * Only Prepress ⇄ In Production, Prepress → Hold, and In Production / Outsource → Production Completed
- * (Pulse "Packed") are accepted. A Hold note is added to the card's
+ * (Pulse "Packed") are accepted — plus Pulse "Reprint": with
+ * "reprint": { "text": "<what was the problem>", "author": "…" } a card in any column goes back to Prepress, gets the
+ * Reprint tag and a "Reprint: …" Production note (same result as the board's Reprint Fast button). A Hold note is added to the card's
  * Internal notes (author + time) like the board's Hold-reason popup. Responses:
  *   200 { ok: true, moved: true }                      — moved
  *   200 { ok: true, moved: false, already: true }      — card already in the target column
@@ -75,7 +79,7 @@ export async function POST(request: NextRequest) {
         .eq("tenant_id", tenantId),
       adminClient
         .from("orders")
-        .select("id, column_id, removed_at")
+        .select("id, column_id, removed_at, specs")
         .eq("id", orderId)
         .eq("tenant_id", tenantId)
         .maybeSingle(),
@@ -97,11 +101,45 @@ export async function POST(request: NextRequest) {
   }
   const current = columnList.find((c) => c.id === order.column_id);
 
-  const decision = decideIntegrationMove(current?.name ?? "", target.name);
+  const reprint = parsed.value.reprint;
+  const decision = decideIntegrationMove(current?.name ?? "", target.name, { reprint: !!reprint });
   if (!decision.allowed) {
     return NextResponse.json({ ok: false, error: decision.error }, { status: decision.status });
   }
   void touchWebhookLastUsed(adminClient, webhookConfig.id);
+
+  // Pulse "Reprint": tag the card Reprint and add the problem to Production notes before it moves back to Prepress
+  // (the same tag + note thread as the board's Reprint Fast button).
+  if (reprint) {
+    const specs =
+      order.specs && typeof order.specs === "object" && !Array.isArray(order.specs)
+        ? (order.specs as Record<string, unknown>)
+        : {};
+    const productionNotes = serializeNoteHistory(
+      appendNoteEntry(
+        parseNoteHistory(typeof specs.production_notes === "string" ? specs.production_notes : null),
+        `Reprint: ${reprint.text}`,
+        reprint.author,
+        reprint.date
+      )
+    );
+    const { error: reprintError } = await adminClient
+      .from("orders")
+      .update({ specs: { ...specs, reprint: true, production_notes: productionNotes } })
+      .eq("id", orderId)
+      .eq("tenant_id", tenantId);
+    if (reprintError) {
+      return NextResponse.json({ ok: false, error: reprintError.message }, { status: 500 });
+    }
+    await logActivity(adminClient, {
+      tenantId,
+      orderId,
+      actor: null,
+      action: "reprint_requested",
+      metadata: { reason: reprint.text, by: reprint.author, source: "Pulse", from_column: current?.name ?? null },
+    });
+  }
+
   if (decision.already) {
     return NextResponse.json({ ok: true, moved: false, already: true });
   }
@@ -113,7 +151,7 @@ export async function POST(request: NextRequest) {
     actorRole: null,
     orderId,
     toColumnId: target.id,
-    // The route already restricted the moves (Prepress ⇄ In Production, Hold, Production Completed), so the board's drop-role check is skipped.
+    // The route already restricted the moves (Prepress ⇄ In Production, Hold, Production Completed, Reprint → Prepress), so the board's drop-role check is skipped.
     skipDropPermission: true,
     // Parking a card on Hold must not be blocked by missing fields.
     skipRequiredFields: isHoldColumn(target),
