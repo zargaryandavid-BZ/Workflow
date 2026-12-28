@@ -1,6 +1,7 @@
 "use client";
 
 import { ScanProductionNotes } from "@/components/fulfillment/ScanProductionNotes";
+import { artworkPerSku, artworkTileTitle } from "@/lib/scan-artwork-labels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
@@ -467,6 +468,11 @@ function PinnedSpecTable({
 
   function SkuQtyCell() {
     const images = order.sku_images ?? [];
+    // Combos: 40 artwork pictures for 20 job-card SKUs → "40 labels · 2 per SKU".
+    const labelsPerSku =
+      cardLines.length > 0
+        ? artworkPerSku(cardLines.length, images.filter((i) => i.url).length)
+        : null;
     const parsedTotal = Number(String(ttlQty).replace(/,/g, ""));
     const lineQtys = scanSkuLineQtys({
       skus: images.map((sku) => ({ qty: sku.qty })),
@@ -498,6 +504,14 @@ function PinnedSpecTable({
         {skuCount ? (
           <>
             <SkuQtyList count={skuCount} lines={lines} />
+            {labelsPerSku ? (
+              <span
+                className="inline-flex items-center justify-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[12px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-200 md:text-[14px]"
+                title="The artwork has more than one label per SKU (e.g. jar + lid)"
+              >
+                {(skuCount * labelsPerSku).toLocaleString()} labels · {labelsPerSku} per SKU
+              </span>
+            ) : null}
             {order.qty_per_sku && order.qty_per_sku > 0 ? (
               <span className="inline-flex items-center justify-center rounded-full bg-blue-600 px-2.5 py-0.5 text-[13px] font-bold text-white md:text-[15px]">
                 {order.qty_per_sku.toLocaleString()} QTY each
@@ -1601,6 +1615,11 @@ export function FulfillmentScanPage({ columns, initialButtons, tenantName, custo
       )
     : [];
   const artworkImages = (order?.sku_images ?? []).filter((sku) => sku.url);
+  // Combos (jar + lid…): pages side by side belong to one job-card SKU → "Design 1 · label 2/2".
+  const artworkLabelsPerSku = artworkPerSku(
+    order?.card_sku_lines?.length ?? 0,
+    artworkImages.length
+  );
 
   /** After a move, the loaded order is in the new column (its button greys out). */
   function markOrderColumn(columnId: string | undefined, columnName: string) {
@@ -1841,6 +1860,11 @@ export function FulfillmentScanPage({ columns, initialButtons, tenantName, custo
             <div className="order-4 flex min-h-[9rem] flex-col border-b border-slate-100 px-4 py-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:border-b-0">
               <p className="mb-2 shrink-0 text-[11px] md:text-[12px] font-semibold uppercase tracking-wide text-slate-400">
                 Artwork
+                {artworkLabelsPerSku ? (
+                  <span className="ml-2 normal-case tracking-normal text-slate-500">
+                    {artworkImages.length} labels · {artworkLabelsPerSku} per SKU
+                  </span>
+                ) : null}
               </p>
               {artworkImages.length > 0 ? (
                 <div
@@ -1852,7 +1876,7 @@ export function FulfillmentScanPage({ columns, initialButtons, tenantName, custo
                         : "minmax(10rem, 1fr)",
                   }}
                 >
-                  {artworkImages.map((sku) => (
+                  {artworkImages.map((sku, artIndex) => (
                     <button
                       type="button"
                       key={sku.sku_id}
@@ -1865,7 +1889,12 @@ export function FulfillmentScanPage({ columns, initialButtons, tenantName, custo
                       aria-label={`View ${sku.sku_name} artwork`}
                     >
                       <p className="shrink-0 truncate border-b border-slate-100 px-3 py-1.5 text-[11px] font-medium text-slate-700">
-                        {sku.sku_name}
+                        {artworkTileTitle(
+                          artIndex,
+                          sku.sku_name,
+                          (order.card_sku_lines ?? []).map((l) => l.name),
+                          artworkLabelsPerSku
+                        )}
                       </p>
                       <div className="relative min-h-0 flex-1">
                         {/* eslint-disable-next-line @next/next/no-img-element */}

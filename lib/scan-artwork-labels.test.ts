@@ -1,0 +1,21 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { artworkPerSku, artworkTileTitle } from "./scan-artwork-labels.ts";
+
+test("artworkPerSku: exact multiples only", () => {
+  assert.equal(artworkPerSku(20, 40), 2);
+  assert.equal(artworkPerSku(20, 20), null);
+  assert.equal(artworkPerSku(20, 41), null);
+  assert.equal(artworkPerSku(0, 40), null);
+  assert.equal(artworkPerSku(null, 40), null);
+  assert.equal(artworkPerSku(3, 9), 3);
+});
+
+test("artworkTileTitle: pages side by side belong to one SKU", () => {
+  const names = ["Design 1", "Design 2"];
+  assert.equal(artworkTileTitle(0, "Design 1", names, 2), "Design 1 · label 1/2");
+  assert.equal(artworkTileTitle(1, "Design 2", names, 2), "Design 1 · label 2/2");
+  assert.equal(artworkTileTitle(2, "SKU 3", names, 2), "Design 2 · label 1/2");
+  assert.equal(artworkTileTitle(5, "SKU 6", names, 3), "Design 2 · label 3/3");
+  assert.equal(artworkTileTitle(1, "Design 2", names, null), "Design 2");
+});
