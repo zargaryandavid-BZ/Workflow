@@ -1,7 +1,7 @@
 "use client";
 
 import { ScanProductionNotes } from "@/components/fulfillment/ScanProductionNotes";
-import { artworkPerSku, artworkTileTitle } from "@/lib/scan-artwork-labels";
+import { artworkPerSku, artworkTileTitle, skuDisplayName } from "@/lib/scan-artwork-labels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
@@ -487,13 +487,13 @@ function PinnedSpecTable({
         ? cardLines.map((line, index) => ({
             id: `card-${index}`,
             label: `SKU ${index + 1}`,
-            name: line.name,
+            name: skuDisplayName(line.name),
             qty: line.qty,
           }))
         : images.map((sku, index) => ({
             id: `${sku.sku_id}-${index}`,
             label: `SKU ${index + 1}`,
-            name: sku.sku_name.trim(),
+            name: skuDisplayName(sku.sku_name),
             qty: lineQtys[index] ?? null,
           }));
     return (

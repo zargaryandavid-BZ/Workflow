@@ -22,9 +22,9 @@ export function artworkTileTitle(
   skuNames: string[],
   perSku: number | null
 ): string {
-  if (!perSku) return fallbackName;
+  if (!perSku) return skuDisplayName(fallbackName) || fallbackName;
   const skuIndex = Math.floor(index / perSku);
-  const name = skuNames[skuIndex]?.trim() || `SKU ${skuIndex + 1}`;
+  const name = skuDisplayName(skuNames[skuIndex]) || `SKU ${skuIndex + 1}`;
   return `${name} · label ${(index % perSku) + 1}/${perSku}`;
 }
 
@@ -36,4 +36,15 @@ export function artworkPagesForSku<T>(pages: T[], skuCount: number, skuIndex: nu
   const perSku = artworkPerSku(skuCount, pages.length);
   if (!perSku) return pages[skuIndex] !== undefined ? [pages[skuIndex]] : [];
   return pages.slice(skuIndex * perSku, skuIndex * perSku + perSku);
+}
+
+/**
+ * Job cards from the website name SKUs "Design 1", "Design 2"… — shown as
+ * "SKU 1", "SKU 2" on Scan and the packing slip (David 2026-12-28).
+ * Real names ("Wedding Cake") stay as they are.
+ */
+export function skuDisplayName(name: string | null | undefined): string {
+  const raw = (name ?? "").trim();
+  const m = /^design\s*#?\s*(\d+)$/i.exec(raw);
+  return m ? `SKU ${m[1]}` : raw;
 }

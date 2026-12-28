@@ -19,7 +19,7 @@ import {
   SENDER_PACKING_SPEC_KEY,
   senderPackingFromSlipBoxes,
 } from "@/lib/sender-packing";
-import { artworkPagesForSku } from "@/lib/scan-artwork-labels";
+import { artworkPagesForSku, skuDisplayName } from "@/lib/scan-artwork-labels";
 import type { FedExRateOption, ShippingDeliveryAddress } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -317,7 +317,7 @@ export async function generatePackingSlipPdfFromExport(
       return {
         id,
         index: i + 1,
-        name: line.name,
+        name: skuDisplayName(line.name),
         qty: line.qty,
         imageLinks: pageUrls.length > 0 ? pageUrls : (baseRow?.imageLinks ?? []),
         imageFiles: baseRow?.imageFiles ?? [],

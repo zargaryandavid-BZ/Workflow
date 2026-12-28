@@ -10,7 +10,7 @@ import {
 } from "@/lib/box-size-presets";
 import { scanSkuLineQtys } from "@/lib/fulfillment-scan-order";
 import { cn } from "@/lib/utils";
-import { artworkPagesForSku } from "@/lib/scan-artwork-labels";
+import { artworkPagesForSku, skuDisplayName } from "@/lib/scan-artwork-labels";
 
 export type PackingSlipLayout = "multiple" | "one_per_slip";
 
@@ -109,7 +109,7 @@ function PackingSlipWizard({
           return {
           // Same ids the server uses: real SKU id, then __pdf_page_N__.
           skuId: skuList[index]?.sku_id ?? `__pdf_page_${index + 1}__`,
-          skuName: line.name,
+          skuName: skuDisplayName(line.name),
           artworkUrl: pages[0] ?? null,
           extraArtworkUrls: pages.slice(1),
           qty: line.qty,
@@ -122,7 +122,7 @@ function PackingSlipWizard({
           const qty = lineQtys[index] ?? null;
           return {
             skuId: img.sku_id,
-            skuName: img.sku_name,
+            skuName: skuDisplayName(img.sku_name),
             artworkUrl: img.url,
             qty,
             copyQty: qty,
@@ -806,14 +806,29 @@ function PackingSlipWizard({
               All SKUs
               <span className="font-medium normal-case tracking-normal text-slate-400">
                 ({skus.length} of {allSkus.length})
+                {allSkus.some((sku) => (sku.extraArtworkUrls?.length ?? 0) > 0)
+                  ? ` · ${allSkus.reduce((n, sku) => n + (sku.artworkUrl ? 1 + (sku.extraArtworkUrls?.length ?? 0) : 1), 0)} labels`
+                  : ""}
               </span>
             </label>
             <div className="grid grid-cols-2 gap-2">
-              {allSkus.map((sku) => {
+              {allSkus.flatMap((sku) => {
                 const included = !excludedSkuIds.has(sku.skuId);
-                return (
+                const toggle = () =>
+                  setExcludedSkuIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(sku.skuId)) next.delete(sku.skuId);
+                    else next.add(sku.skuId);
+                    return next;
+                  });
+                // One label per SKU → one tile per SKU. Several labels per SKU
+                // (jar + lid) → one tile per label; ticking one ticks its SKU.
+                const urls = sku.artworkUrl
+                  ? [sku.artworkUrl, ...(sku.extraArtworkUrls ?? [])]
+                  : [null];
+                return urls.map((url, labelIndex) => (
                 <label
-                  key={sku.skuId}
+                  key={`${sku.skuId}:${labelIndex}`}
                   className={cn(
                     "flex min-w-0 cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2",
                     included
@@ -824,52 +839,35 @@ function PackingSlipWizard({
                   <input
                     type="checkbox"
                     checked={included}
-                    onChange={() =>
-                      setExcludedSkuIds((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(sku.skuId)) next.delete(sku.skuId);
-                        else next.add(sku.skuId);
-                        return next;
-                      })
-                    }
+                    onChange={toggle}
                     className="h-5 w-5 shrink-0 rounded border-slate-300 accent-slate-900 text-slate-900 focus:ring-slate-400"
                     aria-label={`Include ${sku.skuName || "SKU"}`}
                   />
-                  {sku.artworkUrl ? (
+                  {url ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={sku.artworkUrl}
+                      src={url}
                       alt=""
-                      className={cn(
-                        "shrink-0 rounded-lg border border-slate-200 object-contain",
-                        sku.extraArtworkUrls?.length ? "h-14 w-14" : "h-24 w-24"
-                      )}
+                      className="h-24 w-24 shrink-0 rounded-lg border border-slate-200 object-contain"
                     />
-                  ) : null}
-                  {sku.artworkUrl
-                    ? (sku.extraArtworkUrls ?? []).map((url) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          key={url}
-                          src={url}
-                          alt=""
-                          className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 object-contain"
-                        />
-                      ))
-                    : null}
-                  {sku.artworkUrl ? null : (
+                  ) : (
                     <span className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
                       <Package className="h-8 w-8 text-slate-300" />
                     </span>
                   )}
                   <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-slate-800">
                     {sku.skuName || "SKU"}
+                    {urls.length > 1 ? (
+                      <span className="block text-[12px] font-normal text-slate-500">
+                        label {labelIndex + 1}/{urls.length}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="shrink-0 text-[14px] font-semibold text-slate-700">
                     {requiredSkuQty(sku).toLocaleString("en-US")}
                   </span>
                 </label>
-                );
+                ));
               })}
             </div>
           </div>
