@@ -27,3 +27,13 @@ export function artworkTileTitle(
   const name = skuNames[skuIndex]?.trim() || `SKU ${skuIndex + 1}`;
   return `${name} · label ${(index % perSku) + 1}/${perSku}`;
 }
+
+/**
+ * Artwork pages grouped per job-card SKU: with several pages per SKU
+ * (jar + lid), SKU i gets pages i·k … i·k+k−1; otherwise SKU i gets page i.
+ */
+export function artworkPagesForSku<T>(pages: T[], skuCount: number, skuIndex: number): T[] {
+  const perSku = artworkPerSku(skuCount, pages.length);
+  if (!perSku) return pages[skuIndex] !== undefined ? [pages[skuIndex]] : [];
+  return pages.slice(skuIndex * perSku, skuIndex * perSku + perSku);
+}

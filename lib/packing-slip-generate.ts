@@ -19,6 +19,7 @@ import {
   SENDER_PACKING_SPEC_KEY,
   senderPackingFromSlipBoxes,
 } from "@/lib/sender-packing";
+import { artworkPagesForSku } from "@/lib/scan-artwork-labels";
 import type { FedExRateOption, ShippingDeliveryAddress } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -308,13 +309,17 @@ export async function generatePackingSlipPdfFromExport(
     const skuRows: OrderExportSkuRow[] = cardLines.map((line, i) => {
       const id = expandedSkus[i]?.id ?? exportData.skus[i]?.id ?? `__pdf_page_${i + 1}__`;
       const baseRow = exportData.skuRows[i];
-      const compositeUrl = compositeUrls.get(id);
+      // Combos (jar + lid): 40 pages for 20 SKUs → SKU i's pictures are its own
+      // pages side by side, not page i (which was Design 1's lid on "Design 2").
+      const pageUrls = artworkPagesForSku(expandedSkus, cardLines.length, i)
+        .map((page) => compositeUrls.get(page.id))
+        .filter((url): url is string => Boolean(url));
       return {
         id,
         index: i + 1,
         name: line.name,
         qty: line.qty,
-        imageLinks: compositeUrl ? [compositeUrl] : (baseRow?.imageLinks ?? []),
+        imageLinks: pageUrls.length > 0 ? pageUrls : (baseRow?.imageLinks ?? []),
         imageFiles: baseRow?.imageFiles ?? [],
       };
     });

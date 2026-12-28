@@ -10,6 +10,7 @@ import {
 } from "@/lib/box-size-presets";
 import { scanSkuLineQtys } from "@/lib/fulfillment-scan-order";
 import { cn } from "@/lib/utils";
+import { artworkPagesForSku } from "@/lib/scan-artwork-labels";
 
 export type PackingSlipLayout = "multiple" | "one_per_slip";
 
@@ -17,6 +18,8 @@ export interface SkuSlipConfig {
   skuId: string;
   skuName: string;
   artworkUrl: string | null;
+  /** Combos: the SKU's other labels (e.g. the lid next to the jar label). */
+  extraArtworkUrls?: string[];
   qty: number | null;
   copyQty: number | null;
   enabled: boolean;
@@ -98,15 +101,22 @@ function PackingSlipWizard({
   });
   const allSkus: SkuSlipConfig[] =
     cardLines.length > 0
-      ? cardLines.map((line, index) => ({
+      ? cardLines.map((line, index) => {
+          // Combos (jar + lid): 40 pages for 20 SKUs → each SKU gets its own pages side by side.
+          const pages = artworkPagesForSku(skuList, cardLines.length, index)
+            .map((img) => img.url)
+            .filter(Boolean);
+          return {
           // Same ids the server uses: real SKU id, then __pdf_page_N__.
           skuId: skuList[index]?.sku_id ?? `__pdf_page_${index + 1}__`,
           skuName: line.name,
-          artworkUrl: skuList[index]?.url ?? null,
+          artworkUrl: pages[0] ?? null,
+          extraArtworkUrls: pages.slice(1),
           qty: line.qty,
           copyQty: line.qty,
           enabled: true,
-        }))
+          };
+        })
       : skuList.length > 0
       ? skuList.map((img, index) => {
           const qty = lineQtys[index] ?? null;
@@ -830,9 +840,24 @@ function PackingSlipWizard({
                     <img
                       src={sku.artworkUrl}
                       alt=""
-                      className="h-24 w-24 shrink-0 rounded-lg border border-slate-200 object-contain"
+                      className={cn(
+                        "shrink-0 rounded-lg border border-slate-200 object-contain",
+                        sku.extraArtworkUrls?.length ? "h-14 w-14" : "h-24 w-24"
+                      )}
                     />
-                  ) : (
+                  ) : null}
+                  {sku.artworkUrl
+                    ? (sku.extraArtworkUrls ?? []).map((url) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={url}
+                          src={url}
+                          alt=""
+                          className="h-14 w-14 shrink-0 rounded-lg border border-slate-200 object-contain"
+                        />
+                      ))
+                    : null}
+                  {sku.artworkUrl ? null : (
                     <span className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
                       <Package className="h-8 w-8 text-slate-300" />
                     </span>
@@ -1026,7 +1051,19 @@ function PackingSlipWizard({
                         alt=""
                         className="h-[52px] w-[52px] shrink-0 rounded-lg border border-slate-200 object-contain"
                       />
-                    ) : (
+                    ) : null}
+                    {sku.artworkUrl
+                      ? (sku.extraArtworkUrls ?? []).map((url) => (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            key={url}
+                            src={url}
+                            alt=""
+                            className="h-[52px] w-[52px] shrink-0 rounded-lg border border-slate-200 object-contain"
+                          />
+                        ))
+                      : null}
+                    {sku.artworkUrl ? null : (
                       <Package className="h-6 w-6 shrink-0 text-slate-300" />
                     )}
                     <span
