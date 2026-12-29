@@ -977,7 +977,30 @@ export async function deliverQueuedApprovalsWhenReady(
 
     // Only send once the light proof exists AND matches the current Final file.
     if (!(await isStoredProofFresh(order as Order))) {
-      await alertIfLate(null);
+      // Say why when the order's Drive folder is in the Trash (16231-2,
+      // 2026-12-29: proofs uploaded into a trashed folder, nobody knew).
+      let reason: string | null = null;
+      if (isHeldApprovalLate(note.created_at, HELD_APPROVAL_ALERT_MS)) {
+        const { loadOrderTrashedDriveFolder } = await import(
+          "@/lib/drive-trashed-folder.server"
+        );
+        const { trashedFolderMessage } = await import(
+          "@/lib/drive-trashed-folder"
+        );
+        const trashed = await loadOrderTrashedDriveFolder(admin, order as Order);
+        if (trashed) {
+          reason = trashedFolderMessage(trashed, (iso) =>
+            new Date(iso).toLocaleString("en-US", {
+              timeZone: "America/Los_Angeles",
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+            })
+          );
+        }
+      }
+      await alertIfLate(reason);
       continue;
     }
 

@@ -1,6 +1,10 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
+import {
+  trashedFolderMessage,
+  type TrashedDriveFolder,
+} from "@/lib/drive-trashed-folder";
 import { useRouter } from "next/navigation";
 import { Mail, MessageSquare, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -469,6 +473,31 @@ export function ApprovalTab({
 }: ApprovalTabProps) {
   const [manualLoading, setManualLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A held approval (waiting for the proof) whose Drive folder is in the Trash
+  // will never send: Workflow can't see trashed files. Ask Drive and say so.
+  const heldNoteId =
+    notes.find(
+      (n) =>
+        n.status === "pending" &&
+        (n.channel === "email" || n.channel === "sms" || n.channel === "both")
+    )?.id ?? null;
+  const [trashedFolder, setTrashedFolder] = useState<TrashedDriveFolder | null>(
+    null
+  );
+  useEffect(() => {
+    setTrashedFolder(null);
+    if (!heldNoteId) return;
+    let cancelled = false;
+    fetch(`/api/orders/${orderId}/drive-trash`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { trashed?: TrashedDriveFolder | null } | null) => {
+        if (!cancelled) setTrashedFolder(json?.trashed ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId, heldNoteId]);
 
   if (notes.length === 0) {
     const copy = sendPanelCopy(notes);
@@ -682,6 +711,13 @@ export function ApprovalTab({
         note.channel === "sms" ||
         note.channel === "both")
     ) {
+      if (trashedFolder) {
+        return {
+          label: `🗑 Not sent · Drive folder is in the Trash · ${channelLabel(note.channel)}`,
+          className: "text-red-600",
+          time: note.created_at,
+        };
+      }
       return {
         label: `🕒 Not sent yet · waiting for the proof · ${channelLabel(note.channel)}`,
         className: "text-red-600",
@@ -710,6 +746,11 @@ export function ApprovalTab({
             ?.changed_since_approval
         }
       />
+      {trashedFolder ? (
+        <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+          {trashedFolderMessage(trashedFolder, (iso) => formatDateTime(iso))}
+        </div>
+      ) : null}
       {renderLatestActions()}
 
       {history.length > 0 ? (
