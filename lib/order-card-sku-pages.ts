@@ -9,11 +9,14 @@ import {
   type RespondLayerPreview,
 } from "@/lib/approval-layer-preview-paths";
 import { ORDER_ASSETS_BUCKET, ORDER_ASSET_SIGNED_URL_TTL_SEC } from "@/lib/order-assets";
+import { skuPageGroups } from "@/lib/order-card-sku-page-groups";
 
 /**
  * Per-SKU artwork for /api/export/order-card (Pulse): the stored pictures of
  * each SKU's page of the Final Production PDF — page 1 = SKU 1, page 2 = SKU 2,
- * the same rule the job ticket and /respond use. Without this a multi-SKU card
+ * the same rule the job ticket and /respond use. With several pages per SKU
+ * (double-sided: 5 SKUs, 10 pages) SKU 1 gets pages 1–2, SKU 2 pages 3–4 …
+ * (16177-1: Pulse showed SKU 2 with the back of SKU 1). Without this a multi-SKU card
  * only carried the kanban card picture (a Drive thumbnail of page 1), which
  * landed on SKU 1 and left every other SKU empty.
  *
@@ -38,15 +41,15 @@ export async function loadSkuPageImageLinks(
   if (list.length === 0) return { links, missing: true };
 
   const pathsBySku = new Map<string, string[]>();
-  skus.forEach((sku, i) => {
-    // Same fallback as the job ticket: by SKU id, else by position.
-    const preview = previews[sku.id] ?? list[i];
-    if (!preview) return;
-    const paths = layerPicsForJobTicket(preview).map((pic) =>
-      layerPreviewObjectPath(preview.fileId, preview.rev, preview.page, pic.layer)
+  // By SKU id, else by position; several pages per SKU → that SKU's pages in order.
+  for (const [skuId, pages] of skuPageGroups(skus, previews)) {
+    const paths = pages.flatMap((preview) =>
+      layerPicsForJobTicket(preview).map((pic) =>
+        layerPreviewObjectPath(preview.fileId, preview.rev, preview.page, pic.layer)
+      )
     );
-    if (paths.length > 0) pathsBySku.set(sku.id, paths);
-  });
+    if (paths.length > 0) pathsBySku.set(skuId, paths);
+  }
 
   const allPaths = [...new Set([...pathsBySku.values()].flat())];
   if (allPaths.length === 0) return { links, missing: true };
