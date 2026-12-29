@@ -18,7 +18,7 @@ import {
   respondUrl,
 } from "@/lib/notification-messages";
 import { cn, formatDateTime } from "@/lib/utils";
-import { formatPhoneDisplay } from "@/lib/sms-phone";
+import { formatPhoneDisplay, validateSmsRecipient } from "@/lib/sms-phone";
 import { CustomerReferenceFiles } from "./customer-reference-files";
 import type { JobNotification, ShippingRequest } from "@/lib/types";
 import type { OrderSmsMessage } from "@/lib/order-sms-types";
@@ -335,6 +335,10 @@ function SmsComposer({
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Same check the send route runs — shown as soon as the number is there, so a
+  // bad customer phone (16227-1: +1 151…, a digit missing) is caught before
+  // anyone types a message.
+  const phoneProblem = phone.trim() ? validateSmsRecipient(phone) : null;
 
   useEffect(() => {
     if (contactPhone?.trim()) {
@@ -382,8 +386,20 @@ function SmsComposer({
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
         placeholder="+1 818 555 1234"
-        className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-300"
+        aria-invalid={phoneProblem ? true : undefined}
+        className={cn(
+          "w-full rounded-md border bg-white px-2.5 py-1.5 text-sm outline-none focus:ring-1",
+          phoneProblem
+            ? "border-red-400 focus:border-red-500 focus:ring-red-300"
+            : "border-slate-200 focus:border-sky-400 focus:ring-sky-300"
+        )}
       />
+      {phoneProblem ? (
+        <p className="rounded bg-red-50 px-2 py-1 text-xs font-medium text-red-600">
+          {phoneProblem} Fix the number (check it with the customer) before
+          sending.
+        </p>
+      ) : null}
       <textarea
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -400,7 +416,13 @@ function SmsComposer({
         <button
           type="button"
           onClick={() => void handleSend()}
-          disabled={sending || !smsConfigured || !phone.trim() || !body.trim()}
+          disabled={
+            sending ||
+            !smsConfigured ||
+            !phone.trim() ||
+            !body.trim() ||
+            Boolean(phoneProblem)
+          }
           className="inline-flex items-center gap-1.5 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-50"
         >
           {sending ? (
