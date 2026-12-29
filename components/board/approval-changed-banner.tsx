@@ -18,7 +18,7 @@ export function ApprovalChangedBanner({
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <div>
-        <p className="font-medium">Changed after the customer approved</p>
+        <p className="font-medium">Changed after approval. The customer has not approved this.</p>
         <ul className="mt-1 space-y-0.5 text-xs">
           {changes.map((c) => (
             <li key={c.label}>

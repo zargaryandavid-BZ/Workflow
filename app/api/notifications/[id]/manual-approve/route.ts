@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
 import { onApprovalResult } from "@/lib/automation";
 import { expireOtherApprovalRequests } from "@/lib/notifications";
-import { buildApprovalLock, saveApprovalLock } from "@/lib/approval-lock-server";
+import { buildApprovalLock, saveApprovalLock, syncApprovalChanged } from "@/lib/approval-lock-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { JobNotification } from "@/lib/types";
 
@@ -66,6 +66,8 @@ export async function POST(
   }
 
   await expireOtherApprovalRequests(supabase, note.order_id, note.id);
+
+  await syncApprovalChanged(createAdminClient(), note.order_id, true);
 
   await onApprovalResult(supabase, {
     tenantId: ctx.tenant.id,

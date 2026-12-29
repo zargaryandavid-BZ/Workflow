@@ -49,7 +49,7 @@ import { isSmsConfigured, sendSms } from "@/lib/sms";
 import { insertOrderSmsMessage } from "@/lib/order-sms";
 import { snapshotApprovalFiles } from "@/lib/approval-snapshot";
 import { approvalSeenKey, approvalSeenMatches } from "@/lib/approval-lock";
-import { buildApprovalLock, saveApprovalLock } from "@/lib/approval-lock-server";
+import { buildApprovalLock, saveApprovalLock, syncApprovalChanged } from "@/lib/approval-lock-server";
 import { getEnabledNotifyRule, logActivity, onApprovalResult } from "@/lib/automation";
 import { customerResponseToApprovalResult } from "@/lib/notify-rule-approval-target";
 import {
@@ -1635,6 +1635,9 @@ export async function respondToNotification(
             notification.order_id as string
           )
         : [];
+    if (params.response === "approved") {
+      await syncApprovalChanged(admin, notification.order_id as string, true);
+    }
     if (moveResult) {
       await onApprovalResult(admin, {
         tenantId: notification.tenant_id,

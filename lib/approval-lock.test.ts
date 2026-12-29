@@ -5,6 +5,8 @@ import {
   approvalSeenKey,
   approvalSeenMatches,
   parseApprovalLock,
+  mergeApprovalChanges,
+  newApprovalChanges,
 } from "./approval-lock.ts";
 import { buildRespondOrderRows } from "./respond-order.ts";
 
@@ -76,4 +78,24 @@ test("approve is refused only when the page showed something else", () => {
 test("missing or unknown locks fall back to the live card", () => {
   assert.equal(parseApprovalLock(null), null);
   assert.equal(parseApprovalLock({ v: 2, rows: [], skus: [] }), null);
+});
+
+test("only a change that wasn't already on the card needs a yes", () => {
+  const roll = { label: "Roll Direction", from: "3-Right", to: "2-Bottom" };
+  const mat = { label: "Material", from: "White BOPP", to: "Clear" };
+  assert.deepEqual(newApprovalChanges([roll], [roll]), []);
+  assert.deepEqual(newApprovalChanges([roll], [roll, mat]), [mat]);
+  assert.deepEqual(newApprovalChanges([roll], [{ ...roll, to: "4-Left" }]).length, 1);
+});
+
+test("older approvals keep the first value and clear when changed back", () => {
+  const first = { label: "Roll Direction", from: "3", to: "2" };
+  assert.deepEqual(
+    mergeApprovalChanges([first], [{ label: "Roll Direction", from: "2", to: "4" }]),
+    [{ label: "Roll Direction", from: "3", to: "4" }]
+  );
+  assert.deepEqual(
+    mergeApprovalChanges([first], [{ label: "Roll Direction", from: "2", to: "3" }]),
+    []
+  );
 });

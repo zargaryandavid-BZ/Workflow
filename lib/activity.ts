@@ -1,3 +1,4 @@
+import { parseApprovalChanges } from "@/lib/approval-lock";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActivityLog, Order } from "@/lib/types";
 import { pauseReasonLabel, formatDuration } from "@/lib/time-tracking";
@@ -540,6 +541,12 @@ export function describeActivity(log: ActivityLog): string {
       const text = typeof meta.text === "string" ? meta.text : "";
       const clip = text.length > 80 ? `${text.slice(0, 77)}...` : text;
       return clip ? `${verb}: “${clip}”` : verb;
+    }
+    case "changed_after_approval": {
+      const changes = parseApprovalChanges(meta.changes);
+      return `Changed after the customer approved: ${changes
+        .map((c) => `${c.label} ${c.from} → ${c.to}`)
+        .join(", ")}`;
     }
     case "note_entries_removed": {
       const entries = Array.isArray(meta.entries) ? meta.entries : [];

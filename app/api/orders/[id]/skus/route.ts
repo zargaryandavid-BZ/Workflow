@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
+import { syncApprovalChanged } from "@/lib/approval-lock-server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { canEditOrderDetails } from "@/lib/permissions";
 import { normalizeSkus, prepareSkusForSave, type SkuItem } from "@/lib/skus";
 import { applyStaffSkuEdit } from "@/lib/sku-resync";
@@ -99,6 +101,8 @@ export async function POST(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+
+  await syncApprovalChanged(createAdminClient(), orderId);
 
   return NextResponse.json({ success: true, skus: nextSkus, sku: nextSku });
 }

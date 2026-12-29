@@ -85,6 +85,47 @@ export function approvalChanges(locked: Specs, current: Specs): ApprovalChange[]
   return changes;
 }
 
+const changeKey = (c: ApprovalChange) => norm(c.label);
+
+/** Changes in `next` that weren't already there (same field, same new value). */
+export function newApprovalChanges(
+  previous: ApprovalChange[],
+  next: ApprovalChange[]
+): ApprovalChange[] {
+  const had = new Set(previous.map((c) => `${changeKey(c)}=${norm(c.to)}`));
+  return next.filter((c) => !had.has(`${changeKey(c)}=${norm(c.to)}`));
+}
+
+/**
+ * For approvals with no saved copy: add this edit to the changes already on the
+ * card, keeping the first value and dropping a field that was changed back.
+ */
+export function mergeApprovalChanges(
+  previous: ApprovalChange[],
+  edit: ApprovalChange[]
+): ApprovalChange[] {
+  const out = new Map(previous.map((c) => [changeKey(c), c]));
+  for (const c of edit) {
+    const first = out.get(changeKey(c));
+    const from = first?.from ?? c.from;
+    if (norm(from) === norm(c.to)) out.delete(changeKey(c));
+    else out.set(changeKey(c), { label: c.label, from, to: c.to });
+  }
+  return [...out.values()];
+}
+
+/** Changes made after approval, as kept on the card (`specs.approval_changed`). */
+export function parseApprovalChanges(raw: unknown): ApprovalChange[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (c): c is ApprovalChange =>
+      !!c &&
+      typeof c.label === "string" &&
+      typeof c.from === "string" &&
+      typeof c.to === "string"
+  );
+}
+
 /**
  * Short key of what a page showed. The approve form sends it back, so an
  * approval can't land on specs or a proof the customer never saw.

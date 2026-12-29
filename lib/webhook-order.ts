@@ -3779,6 +3779,9 @@ async function refreshPortalOrdersFromWebhook(params: {
       }
     }
 
+    const { syncApprovalChanged } = await import("@/lib/approval-lock-server");
+    await syncApprovalChanged(client, order.id);
+
     // Ingest matching CRM/portal artwork on re-fire (idempotent inserts).
     await insertWebhookArtwork(client, {
       tenantId,
