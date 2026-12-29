@@ -13,6 +13,7 @@ import {
   layerPreviewObjectPath,
   type RespondLayerPreview,
 } from "@/lib/approval-layer-preview-paths";
+import type { ApprovalLock } from "@/lib/approval-lock";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { OrderSpecs } from "@/lib/types";
 
@@ -88,6 +89,7 @@ export async function RespondProof({
   skipDrivePdf = false,
   pdfProofOnly = false,
   proof,
+  locked,
 }: {
   token: string;
   orderId: string;
@@ -103,6 +105,8 @@ export async function RespondProof({
     finalPdfs: Record<string, RespondFinalPdf>;
     layerPreviews: Record<string, RespondLayerPreview>;
   };
+  /** Decided round: show these specs instead of the live card. */
+  locked?: Pick<ApprovalLock, "rows" | "customerNote"> | null;
 }) {
   const specRecord = (specs ?? {}) as Record<string, unknown>;
   let reviewSkus = skusForRespond(specRecord);
@@ -141,12 +145,18 @@ export async function RespondProof({
   return (
     <OrderReview
       token={token}
-      rows={buildRespondOrderRows(description, fields, specRecord)}
+      rows={
+        locked?.rows ?? buildRespondOrderRows(description, fields, specRecord)
+      }
       skus={reviewSkus}
       assets={assets}
       skuImages={skuImages}
       orderId={orderId}
-      customerNote={respondCustomerNote(description, specRecord)}
+      customerNote={
+        locked
+          ? locked.customerNote
+          : respondCustomerNote(description, specRecord)
+      }
       finalPdfs={finalPdfs}
       layerPreviews={layerPreviews}
       preSignedLayerUrls={preSignedLayerUrls}

@@ -10,6 +10,9 @@ import {
 } from "@/lib/respond-order";
 import { orderMetaChips } from "@/lib/respond-page";
 import { approvalPdfPageBySku as pagesFromPdfs } from "@/lib/approval-proof-source";
+import { approvalSeenKey, totalQuantity } from "@/lib/approval-lock";
+import { loadApprovalLock, lockedProofPack } from "@/lib/approval-lock-server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { RespondLayerPreview } from "@/lib/approval-layer-preview-paths";
 import type { CustomerResponse, NotificationStatus, OrderSpecs } from "@/lib/types";
 import {
@@ -68,6 +71,38 @@ export async function buildApprovalGroupItem(
   const rawProduct = fields["Product"] ?? fields["product"];
   const product = rawProduct ? String(rawProduct) : "order";
 
+  // Already decided: show what they decided on, not the card as it is now.
+  const lock =
+    summary.notificationStatus === "responded" && summary.notificationId
+      ? await loadApprovalLock(createAdminClient(), {
+          id: summary.notificationId,
+        })
+      : null;
+  if (lock && summary.notificationToken) {
+    const pack = await lockedProofPack(lock);
+    return {
+      summary: { ...summary, itemLabel: lock.itemTitle },
+      metaChips: lock.metaChips,
+      productLabel: lock.productLabel,
+      approvalSkus: pack.skus,
+      approvalAssets: [],
+      approvalSkuGallery: {},
+      approvalPdfPageBySku: pagesFromPdfs(pack.finalPdfs),
+      proof: {
+        token: summary.notificationToken,
+        heading: lock.itemTitle,
+        rows: lock.rows,
+        skus: pack.skus,
+        assets: [],
+        skuImages: {},
+        orderId: member.id,
+        customerNote: lock.customerNote,
+        finalPdfs: pack.finalPdfs,
+        layerPreviews: pack.layerPreviews,
+      },
+    };
+  }
+
   const ticketSkus = skusForRespond(specs);
   let approvalSkus = ticketSkus;
   let finalPdfs: Record<string, RespondFinalPdf> = {};
@@ -116,6 +151,12 @@ export async function buildApprovalGroupItem(
     approvalAssets: [],
     approvalSkuGallery: {},
     approvalPdfPageBySku: pagesFromPdfs(finalPdfs),
+    approvalSeen: proof
+      ? approvalSeenKey(
+          { rows: proof.rows, quantity: totalQuantity(ticketSkus) },
+          Object.values(layerPreviews)[0] ?? null
+        )
+      : undefined,
     proof,
   };
 }

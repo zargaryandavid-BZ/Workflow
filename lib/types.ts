@@ -694,6 +694,8 @@ export interface JobNotification {
         external_url: string | null;
       }[]
     | null;
+  /** Specs + proof exactly as decided (lib/approval-lock.ts); null before 2026-12-28. */
+  approval_lock?: import("@/lib/approval-lock").ApprovalLock | null;
 }
 
 /** Missing-info note with staff/creator metadata for the order detail tab. */
@@ -707,6 +709,8 @@ export interface ApprovalNote extends JobNotification {
   creator_name: string | null;
   /** Reference images the customer attached when not approving (optional). */
   reference_files?: import("@/lib/customer-references").CustomerReferenceFile[];
+  /** Print specs changed on the card since the customer approved this round. */
+  changed_since_approval?: import("@/lib/approval-lock").ApprovalChange[];
 }
 
 /**

@@ -131,7 +131,7 @@ proxy.ts                        Session middleware helper [see Known issues](#kn
 | `custom_fields` | Field definitions per tenant |
 | `custom_field_values` | Per-order custom field values |
 | `assets` | File metadata (bytes in Storage) |
-| `job_notifications` | Customer missing-info / approval notifications |
+| `job_notifications` | Customer missing-info / approval notifications. `approval_lock` (migration `20261228000000`) keeps the specs, SKUs and proof pictures exactly as decided; decided `/respond` pages read it instead of the live card, and the card warns when print specs change after approval (`lib/approval-lock.ts`) |
 | `approvals` | Legacy customer approval records |
 | `automation_rules` | Column-move and notification automations |
 | `activity_log` | Audit trail per order |

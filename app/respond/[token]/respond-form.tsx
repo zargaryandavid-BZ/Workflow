@@ -73,6 +73,8 @@ interface Props {
   approvalSkuGallery?: Record<string, RespondSkuImage[]>;
   /** 1-based PDF page lock per SKU (shared file: SKU 1 → page 1). */
   approvalPdfPageBySku?: Record<string, number>;
+  /** Key of the specs + proof shown here, checked when they approve. */
+  approvalSeen?: string;
   /** Fired after a successful customer_approval decision (group portal nav). */
   onDecided?: (decision: "approved" | "rejected") => void;
 }
@@ -397,6 +399,7 @@ export function RespondForm({
   approvalAssets = [],
   approvalSkuGallery = {},
   approvalPdfPageBySku = {},
+  approvalSeen,
   onDecided,
 }: Props) {
   const [note, setNote] = useState("");
@@ -659,6 +662,7 @@ export function RespondForm({
           token,
           response,
           note: (noteOverride ?? note).trim() || undefined,
+          seen: type === "customer_approval" ? approvalSeen : undefined,
         }),
       });
       const json = await res.json();

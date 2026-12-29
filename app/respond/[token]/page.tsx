@@ -43,6 +43,8 @@ import {
 } from "@/lib/approval-group-items";
 import { siblingApprovalState } from "@/lib/approval-siblings";
 import { ApprovalGroupView } from "@/app/respond/g/[token]/approval-group-view";
+import { approvalSeenKey, totalQuantity } from "@/lib/approval-lock";
+import { loadApprovalLock, lockedProofPack } from "@/lib/approval-lock-server";
 import { RespondForm } from "./respond-form";
 import {
   PORTAL_PRODUCT_NAME,
@@ -494,6 +496,7 @@ export default async function RespondPage({
   let reviewAssets: RespondOrderAsset[] = [];
   let reviewSkuImages: Record<string, RespondSkuImage[]> = {};
   let approvalPdfPageBySku: Record<string, number> = {};
+  let approvalSeen: string | undefined;
 
   if (notification.type === "ready_to_ship") {
     const admin = createAdminClient();
@@ -561,7 +564,16 @@ export default async function RespondPage({
           >;
         }
       | undefined;
-    if (notification.type === "customer_approval") {
+    // Already decided: show what they decided on, not the card as it is now.
+    const lock =
+      alreadyDone && notification.type === "customer_approval"
+        ? await loadApprovalLock(createAdminClient(), {
+            id: notification.notification_id,
+          })
+        : null;
+    if (lock) {
+      approvalProof = await lockedProofPack(lock);
+    } else if (notification.type === "customer_approval") {
       try {
         const { loadRespondCustomerProofForOrderId } = await import(
           "@/lib/approval-layer-previews"
@@ -605,6 +617,7 @@ export default async function RespondPage({
           description={notification.order_description}
           fields={orderFields}
           specs={notification.order_specs ?? {}}
+          locked={lock}
           assets={assets}
           skuImages={skuImages}
           skipDrivePdf
@@ -613,6 +626,19 @@ export default async function RespondPage({
         />
       </Suspense>
     );
+    if (notification.type === "customer_approval" && !alreadyDone) {
+      approvalSeen = approvalSeenKey(
+        {
+          rows: buildRespondOrderRows(
+            notification.order_description,
+            orderFields,
+            notification.order_specs ?? {}
+          ),
+          quantity: totalQuantity(skus),
+        },
+        Object.values(approvalProof?.layerPreviews ?? {})[0] ?? null
+      );
+    }
     reviewAssets = assets;
     reviewSkuImages = skuImages;
     approvalSkus = approvalProof?.skus ?? skus;
@@ -780,6 +806,7 @@ export default async function RespondPage({
             ? approvalPdfPageBySku
             : undefined
         }
+        approvalSeen={approvalSeen}
       />
     </RespondCard>
   );

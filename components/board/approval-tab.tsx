@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Mail, MessageSquare, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn, formatDateTime } from "@/lib/utils";
 import { CustomerLinkRow } from "./customer-link-row";
+import { ApprovalChangedBanner } from "./approval-changed-banner";
 import { MoveBlockedModal } from "./move-blocked-modal";
 import { CustomerReferenceFiles } from "./customer-reference-files";
 import {
@@ -703,6 +704,12 @@ export function ApprovalTab({
 
   return (
     <div className="space-y-5">
+      <ApprovalChangedBanner
+        changes={
+          notes.find((n) => n.changed_since_approval?.length)
+            ?.changed_since_approval
+        }
+      />
       {renderLatestActions()}
 
       {history.length > 0 ? (
@@ -861,6 +868,23 @@ export function ApprovalTab({
                           </div>
                         );
                       })()}
+                      {note.approval_lock?.rows?.length ? (
+                        <details className="mt-3 rounded-md bg-white/80 px-3 py-2">
+                          <summary className="cursor-pointer text-xs font-medium text-slate-600">
+                            {note.customer_response === "approved"
+                              ? "What they approved"
+                              : "What they reviewed"}
+                          </summary>
+                          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                            {note.approval_lock.rows.map((row, i) => (
+                              <Fragment key={i}>
+                                <dt className="text-slate-500">{row.label}</dt>
+                                <dd className="text-slate-800">{row.value}</dd>
+                              </Fragment>
+                            ))}
+                          </dl>
+                        </details>
+                      ) : null}
                       <CustomerReferenceFiles
                         files={note.reference_files}
                         className="mt-3"

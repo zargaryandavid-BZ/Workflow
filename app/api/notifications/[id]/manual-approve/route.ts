@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
 import { onApprovalResult } from "@/lib/automation";
 import { expireOtherApprovalRequests } from "@/lib/notifications";
+import { buildApprovalLock, saveApprovalLock } from "@/lib/approval-lock-server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { JobNotification } from "@/lib/types";
 
 export async function POST(
@@ -38,6 +40,15 @@ export async function POST(
       { error: "This approval has already been decided." },
       { status: 400 }
     );
+  }
+
+  // Lock what was approved, same as a customer approval on /respond.
+  try {
+    const admin = createAdminClient();
+    const lock = await buildApprovalLock(admin, note.order_id);
+    if (lock) await saveApprovalLock(admin, note.id, lock);
+  } catch (err) {
+    console.error("[approval-lock] manual approve failed:", err);
   }
 
   const { error: updateError } = await supabase
