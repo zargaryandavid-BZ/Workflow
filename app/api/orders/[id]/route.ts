@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getTenantContext } from "@/lib/auth";
 import { logActivity } from "@/lib/automation";
+import {
+  approvedJobEdit,
+  withApprovalChanged,
+} from "@/lib/approval-lock-server";
+import { parseApprovalChanges, type ApprovalChange } from "@/lib/approval-lock";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { guardNoteHistoryPatch } from "@/lib/note-history";
 import { canManageNoteFlags, type NoteThread } from "@/lib/note-visibility";
 import { ORDER_QTY_FIELD_ALIASES } from "@/lib/constants";
@@ -428,6 +434,8 @@ export async function PATCH(
       | "cutting"
       | "folding"
       | null;
+    /** Staff confirmed changing specs the customer already approved. */
+    confirmApprovedChange?: boolean;
   };
 
   const supabase = await createClient();
@@ -755,6 +763,44 @@ export async function PATCH(
     }
   }
 
+  // The customer already approved these specs: changing them needs a clear yes.
+  let approvedChangesAdded: ApprovalChange[] = [];
+  if (updates.specs !== undefined || body.customFieldValues?.length) {
+    const nextSpecs = (updates.specs as Record<string, unknown> | undefined) ?? existingSpecs;
+    let edit: Awaited<ReturnType<typeof approvedJobEdit>> = null;
+    try {
+      edit = await approvedJobEdit(createAdminClient(), id, {
+        specs: nextSpecs,
+        fieldValues: body.customFieldValues,
+      });
+    } catch (err) {
+      console.error("[approval-lock] edit check failed:", err);
+    }
+    if (edit && edit.added.length > 0 && body.confirmApprovedChange !== true) {
+      return NextResponse.json(
+        {
+          code: "customer_approved",
+          changes: edit.added,
+          error:
+            "The customer already approved this job. Open the card and confirm the change.",
+        },
+        { status: 409 }
+      );
+    }
+    if (edit) {
+      approvedChangesAdded = edit.added;
+      if (edit.changes.length > 0 || existingSpecs.approval_changed || nextSpecs.approval_changed) {
+        updates.specs = withApprovalChanged(nextSpecs, edit.changes);
+      }
+    } else if (updates.specs !== undefined) {
+      // A card left open must not bring back or drop the mark.
+      updates.specs = withApprovalChanged(
+        nextSpecs,
+        parseApprovalChanges(existingSpecs.approval_changed)
+      );
+    }
+  }
+
   let previousCustomFieldValues:
     | Array<{ custom_field_id: string; value: unknown }>
     | undefined;
@@ -971,6 +1017,16 @@ export async function PATCH(
     customFieldValues: body.customFieldValues,
     previousCustomFieldValues,
   }).catch((err) => console.error("[activity-log]", err));
+
+  if (approvedChangesAdded.length > 0) {
+    void logActivity(supabase, {
+      tenantId,
+      orderId: id,
+      actor: ctx.userId,
+      action: "changed_after_approval",
+      metadata: { changes: approvedChangesAdded },
+    }).catch((err) => console.error("[activity-log]", err));
+  }
 
   if (removedNotes.length > 0) {
     // Admin removed/edited existing note entries — keep the old text on record.

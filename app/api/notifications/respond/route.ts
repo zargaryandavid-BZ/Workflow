@@ -14,6 +14,8 @@ export async function POST(request: Request) {
     token?: string;
     response?: CustomerResponse;
     note?: string;
+    /** Key of the specs + proof the page showed (approvalSeenKey). */
+    seen?: string;
   };
 
   if (!body.token || !body.response || !RESPONSES.includes(body.response)) {
@@ -30,6 +32,7 @@ export async function POST(request: Request) {
     token: body.token,
     response: body.response,
     note: body.note ?? null,
+    seen: typeof body.seen === "string" ? body.seen : null,
   });
 
   if (!result.ok) {

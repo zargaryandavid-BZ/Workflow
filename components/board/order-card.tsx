@@ -37,6 +37,7 @@ import {
   Link2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { parseApprovalChanges } from "@/lib/approval-lock";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import {
   FinalArtworkModal,
@@ -649,6 +650,12 @@ export function OrderCard({
 
   const orderQty = cardOrderQty(customFields, fieldValues, order.specs);
   const skuCount = cardSkuCount(order.specs);
+  const changedSinceApproval =
+    notificationBadge === "approved"
+      ? parseApprovalChanges(
+          (order.specs as Record<string, unknown> | null)?.approval_changed
+        )
+      : [];
   // Any design service on the job (CRM / portal / website) → "Design" tag.
   const needDesignField = findOrderFormField(customFields, "Need a Design");
   const needsDesign = orderNeedsDesign(
@@ -1915,7 +1922,17 @@ export function OrderCard({
             </CardFooterFitText>
           </span>
         ) : null}
-        {notificationBadge && orderTags.length === 0 ? (
+        {changedSinceApproval.length > 0 ? (
+          <span
+            className="flex min-w-0 flex-1 items-center justify-center bg-red-600 px-1 py-1 font-medium text-white"
+            title={changedSinceApproval
+              .map((c) => `${c.label}: approved ${c.from}, now ${c.to}`)
+              .join("\n")}
+          >
+            <CardFooterFitText>⚠️ Changed, not approved</CardFooterFitText>
+          </span>
+        ) : null}
+        {notificationBadge && changedSinceApproval.length === 0 && orderTags.length === 0 ? (
           <span
             className={cn(
               "flex min-w-0 flex-1 items-center justify-center px-1 py-1 font-medium",

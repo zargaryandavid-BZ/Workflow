@@ -48,6 +48,8 @@ import { mergeEmailLists } from "@/lib/email-list";
 import { isSmsConfigured, sendSms } from "@/lib/sms";
 import { insertOrderSmsMessage } from "@/lib/order-sms";
 import { snapshotApprovalFiles } from "@/lib/approval-snapshot";
+import { approvalSeenKey, approvalSeenMatches } from "@/lib/approval-lock";
+import { buildApprovalLock, saveApprovalLock, syncApprovalChanged } from "@/lib/approval-lock-server";
 import { getEnabledNotifyRule, logActivity, onApprovalResult } from "@/lib/automation";
 import { customerResponseToApprovalResult } from "@/lib/notify-rule-approval-target";
 import {
@@ -1520,6 +1522,8 @@ export async function respondToNotification(
     token: string;
     response: CustomerResponse;
     note?: string | null;
+    /** What the customer's page showed (approvalSeenKey). */
+    seen?: string | null;
   }
 ) {
   const { data: notification } = await admin
@@ -1596,6 +1600,29 @@ export async function respondToNotification(
         status: 400,
       };
     }
+    // Lock what they decided on, before the card moves or anyone edits it.
+    const lock = await buildApprovalLock(
+      admin,
+      notification.order_id as string
+    ).catch((err) => {
+      console.error("[approval-lock] build failed:", err);
+      return null;
+    });
+    if (lock) {
+      if (
+        params.response === "approved" &&
+        params.seen &&
+        !approvalSeenMatches(params.seen, approvalSeenKey(lock, lock.proof))
+      ) {
+        return {
+          ok: false as const,
+          error:
+            "This proof was updated after you opened it. Please refresh the page and review it again.",
+          status: 409,
+        };
+      }
+      await saveApprovalLock(admin, notification.id as string, lock);
+    }
     const moveResult = customerResponseToApprovalResult(params.response);
     // Reference images the customer attached while requesting changes
     // (uploaded just before this call). Additive: recorded on the "rejected"
@@ -1608,6 +1635,9 @@ export async function respondToNotification(
             notification.order_id as string
           )
         : [];
+    if (params.response === "approved") {
+      await syncApprovalChanged(admin, notification.order_id as string, true);
+    }
     if (moveResult) {
       await onApprovalResult(admin, {
         tenantId: notification.tenant_id,

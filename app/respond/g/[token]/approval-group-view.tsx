@@ -52,6 +52,7 @@ export type ApprovalGroupItemPayload = {
   approvalAssets?: RespondOrderAsset[];
   approvalSkuGallery?: Record<string, RespondSkuImage[]>;
   approvalPdfPageBySku?: Record<string, number>;
+  approvalSeen?: string;
   proof?: ApprovalGroupProof | null;
 };
 
@@ -307,6 +308,7 @@ export function ApprovalGroupView({
                 approvalAssets={selected.approvalAssets}
                 approvalSkuGallery={selected.approvalSkuGallery}
                 approvalPdfPageBySku={selected.approvalPdfPageBySku}
+                approvalSeen={selected.approvalSeen}
                 onDecided={(decision) =>
                   onDecided(selected.summary.orderId, decision)
                 }

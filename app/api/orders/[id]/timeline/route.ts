@@ -8,6 +8,13 @@ import {
   referenceSkuIdFromPath,
   toCustomerReferenceFiles,
 } from "@/lib/customer-references";
+import {
+  approvalChanges,
+  parseApprovalLock,
+  type ApprovalChange,
+} from "@/lib/approval-lock";
+import { buildApprovalLock } from "@/lib/approval-lock-server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeSkus } from "@/lib/skus";
 import type {
   ActivityLog,
@@ -221,8 +228,30 @@ export async function GET(
       )
     : [];
 
+  // Specs edited since the customer approved (only while that approval is the
+  // latest round — a newer request means it was already sent again).
+  const latestRound = approvalList.find((n) => n.status !== "expired");
+  let changedSinceApproval: ApprovalChange[] = [];
+  const latestLock =
+    latestRound?.status === "responded" &&
+    latestRound.customer_response === "approved"
+      ? parseApprovalLock(latestRound.approval_lock)
+      : null;
+  if (latestLock) {
+    try {
+      const current = await buildApprovalLock(createAdminClient(), id, {
+        withProof: false,
+      });
+      if (current) changedSinceApproval = approvalChanges(latestLock, current);
+    } catch (err) {
+      console.error("[approval-lock] compare failed:", err);
+    }
+  }
+
   const approvalNotes = approvalList.map((n) => ({
     ...n,
+    changed_since_approval:
+      n.id === latestRound?.id ? changedSinceApproval : [],
     creator_name: n.created_by
       ? (creatorNameById.get(n.created_by as string) ?? null)
       : null,

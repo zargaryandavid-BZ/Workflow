@@ -26,6 +26,9 @@ import { CardSwitchTimerPrompt } from "@/components/board/card-switch-timer-prom
 import { OrderTimerButton } from "@/components/board/order-timer-button";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ApprovalChangedBanner } from "./approval-changed-banner";
+import { ApprovedChangeDialog } from "./approved-change-dialog";
+import { parseApprovalChanges, type ApprovalChange } from "@/lib/approval-lock";
 import { ApprovalTab } from "./approval-tab";
 import { HistoryTab } from "./history-tab";
 import { CustomerReferenceFiles } from "./customer-reference-files";
@@ -972,6 +975,11 @@ export function CardDetailModal({
     }
   }
 
+  const [approvedChangeAsk, setApprovedChangeAsk] = useState<{
+    changes: ApprovalChange[];
+    answer: (confirmed: boolean) => void;
+  } | null>(null);
+
   async function save(options?: { reload?: boolean }): Promise<boolean> {
     if (!orderId || saving) return false;
 
@@ -1220,10 +1228,11 @@ export function CardDetailModal({
     onChanged(boardPatch);
 
     try {
-      const res = await fetch(`/api/orders/${orderId}`, {
+      const send = (confirmApprovedChange: boolean) => fetch(`/api/orders/${orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          confirmApprovedChange,
           title: nextTitle,
           internal_note: internalNoteJson,
           priority: nextPriority,
@@ -1237,10 +1246,28 @@ export function CardDetailModal({
           customFieldValues,
         }),
       });
-      const savedJson = (await res.json().catch(() => ({}))) as {
+      type SaveReply = {
         error?: string;
+        code?: string;
+        changes?: ApprovalChange[];
         tagNotifyWarning?: string;
       };
+      let res = await send(false);
+      let savedJson = (await res.json().catch(() => ({}))) as SaveReply;
+      let confirmedChange = false;
+      if (res.status === 409 && savedJson.code === "customer_approved") {
+        const changes = savedJson.changes ?? [];
+        confirmedChange = await new Promise<boolean>((answer) =>
+          setApprovedChangeAsk({ changes, answer })
+        );
+        setApprovedChangeAsk(null);
+        if (confirmedChange) {
+          res = await send(true);
+          savedJson = (await res.json().catch(() => ({}))) as SaveReply;
+        } else {
+          savedJson = { error: "Not saved. The card stays as the customer approved it." };
+        }
+      }
       if (!res.ok) {
         setSaveError(savedJson.error ?? "Failed to save order");
         if (rollbackPatch) onChanged(rollbackPatch);
@@ -1257,7 +1284,7 @@ export function CardDetailModal({
       onChanged();
 
       // Local state already mirrors the save — skip a second full GET (~1–2s).
-      if (options?.reload === true) {
+      if (options?.reload === true || confirmedChange) {
         await load({ silent: true });
       }
       // Save button uses mousedown preventDefault so inputs keep focus for
@@ -2600,8 +2627,29 @@ export function CardDetailModal({
             </div>
           ) : null}
 
+          {approvedChangeAsk ? (
+            <ApprovedChangeDialog
+              changes={approvedChangeAsk.changes}
+              onAnswer={approvedChangeAsk.answer}
+            />
+          ) : null}
+
           {tab === "details" && data ? (
             <>
+            <ApprovalChangedBanner
+              changes={
+                data.approvalNotes.find((n) => n.changed_since_approval?.length)
+                  ?.changed_since_approval ??
+                (data.approvalNotes.find((n) => n.status !== "expired")
+                  ?.customer_response === "approved"
+                  ? parseApprovalChanges(
+                      (data.order.specs as Record<string, unknown> | null)
+                        ?.approval_changed
+                    )
+                  : undefined)
+              }
+              onOpenApproval={() => setTab("approval")}
+            />
             {showNoProductionPdf ? (
               <div className="mb-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
