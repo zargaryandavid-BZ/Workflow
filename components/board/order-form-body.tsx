@@ -76,6 +76,7 @@ import {
   isHiddenFloorSpecKey,
   parseSpecDisplay,
   floorSpecDisplayRows,
+  namedSizeRow,
 } from "@/lib/product-spec-options";
 import { cleanSpecRows } from "@/lib/spec-row-filter";
 import { isRollDirectionField } from "@/lib/roll-direction";
@@ -312,7 +313,7 @@ function ProductSpecsSection({
     return true;
   });
   // Roll keys are edited in the "Labels per roll" section when it is shown.
-  const specDisplay = floorSpecDisplayRows(s.spec_display).filter(
+  const floorRows = floorSpecDisplayRows(s.spec_display).filter(
     (row) => !hideRollKeys || !isRollDisplayRow(row)
   );
   const hasSpecDisplay = parseSpecDisplay(s.spec_display).length > 0;
@@ -326,6 +327,15 @@ function ProductSpecsSection({
   const visibleFoKeys = hideEmpty
     ? foKeys.filter((k) => catalogSpecHasDisplayValue(specCurrentValue(k)))
     : foKeys;
+  // Width / Height empty: show the size the customer picked, first, unless a
+  // size row is already on the card.
+  const sizeRow = namedSizeRow(s, sizeHint);
+  const sizeShown =
+    visibleFoKeys.some(isSetSizeKey) ||
+    freeQuestions.some((q) => isSetSizeKey(q.key)) ||
+    floorRows.some((row) => isSetSizeKey(row.key));
+  const specDisplay =
+    sizeRow && !sizeShown ? [sizeRow, ...floorRows] : floorRows;
   const opts = Array.isArray(s.product_options)
     ? (s.product_options as unknown[]).map(String).filter(Boolean)
     : [];
@@ -352,6 +362,7 @@ function ProductSpecsSection({
         if (hideRollKeys && isRollSpecKey(k)) return false;
         if (allFoKeys.includes(k)) return false;
         if (freeQuestions.some((q) => q.key === k)) return false;
+        if (sizeRow && isSetSizeKey(k)) return false;
         if (
           hideCovered &&
           specKeyCoveredByCustomFields(k, customFieldNames)

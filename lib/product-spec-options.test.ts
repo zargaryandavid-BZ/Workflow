@@ -17,6 +17,7 @@ import {
   parseSpecDisplay,
   resolveLineSpecDisplay,
   floorSpecDisplayRows,
+  namedSizeRow,
   appendUniqueSpecDisplayRows,
   webhookSpecRowsForJobTicket,
   isSpecDisplayCoveredByCustomFields,
@@ -410,5 +411,33 @@ describe("catalogOptionsForField", () => {
     const a = catalogOptionsForField("Finishing", "Roll Labels", catalog)!;
     a.push("x");
     assert.deepEqual(catalog.finishingByProduct["Roll Labels"], ["Matte Lamination"]);
+  });
+});
+
+describe("namedSizeRow — size on cards with no Width / Height", () => {
+  const giftBag = {
+    spec_display: [{ key: "SET_SIZE", label: "Size", value: "Vogue (16×6×12 in)" }],
+    spec_selections: { SET_SIZE: "Vogue (16×6×12 in)" },
+  };
+  it("shows the picked size when Width / Height are empty (W930-1)", () => {
+    for (const size of [undefined, { width: "", height: "" }, { width: null, height: null }, { width: 0, height: 0 }]) {
+      assert.deepEqual(namedSizeRow(giftBag, size), {
+        key: "SET_SIZE", label: "Size", value: "Vogue (16×6×12 in)",
+      });
+    }
+    assert.equal(namedSizeRow({ spec_selections: { SET_SIZE: '2"x100ft' } }, {width: "", height: ""})?.value, '2"x100ft');
+  });
+  it("adds nothing when Width / Height show it, or no size was picked", () => {
+    assert.equal(namedSizeRow(giftBag, { width: 4, height: "3" }), null);
+    assert.equal(namedSizeRow({ spec_selections: { LAMINATION: "Matte" } }, undefined), null);
+    assert.equal(namedSizeRow({ spec_selections: { SET_SIZE_3: "custom" } }, undefined), null);
+    assert.equal(namedSizeRow(null, undefined), null);
+  });
+  it("never adds a box's flat sheet next to its real size (W505-1)", () => {
+    const box = {
+      spec_display: [{ key: "BOX_SIZE", label: "Box size (L×W×H)", value: "4.7x3x9" }],
+      spec_selections: { SET_SIZE: "16.01x16.12" },
+    };
+    assert.equal(namedSizeRow(box, { width: "", height: "" }), null);
   });
 });

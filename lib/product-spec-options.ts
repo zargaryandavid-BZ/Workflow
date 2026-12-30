@@ -442,6 +442,41 @@ export function floorSpecDisplayRows(
   return cleanSpecRows(rows, opts);
 }
 
+/** Stored size keys, in the order the card should trust them. */
+const STORED_SIZE_KEYS = ["SET_SIZE_3", "SET_SIZE", "LABEL_SIZE", "SIZE"];
+
+/**
+ * Size row for cards whose Width / Height are empty. The Size row is normally
+ * hidden because Width / Height already show it, but website products sold by a
+ * named size (gift bags "Vogue (16×6×12 in)", tape "2\"x100ft") have no width or
+ * height, so the size was nowhere on the card (W930-1). Null = nothing to add.
+ */
+export function namedSizeRow(
+  specs: Record<string, unknown> | null | undefined,
+  size: { width: unknown; height: unknown } | null | undefined
+): SpecDisplayRow | null {
+  const filled = (v: unknown) => {
+    const t = v == null ? "" : String(v).trim();
+    return t !== "" && t !== "0";
+  };
+  if (filled(size?.width) && filled(size?.height)) return null;
+  const usable = (v: unknown) => {
+    const t = displayWebhookSpecValue(v);
+    return t && !/^(custom|none|n\/a|-)$/i.test(t) ? t : "";
+  };
+  const display = parseSpecDisplay(specs?.spec_display);
+  // Boxes already show their real L × W × H row; their SET_SIZE is the flat sheet.
+  if (display.some((r) => /^(box size|custom box)\b/i.test(r.label))) return null;
+  const sel = asRecord(specs?.spec_selections) ?? {};
+  for (const key of STORED_SIZE_KEYS) {
+    const row = display.find((r) => normalizeSpecKey(r.key) === key);
+    const picked = Object.entries(sel).find(([k]) => normalizeSpecKey(k) === key);
+    const value = usable(row?.value) || usable(picked?.[1]);
+    if (value) return { key, label: "Size", value };
+  }
+  return null;
+}
+
 /** "APPAREL_CLIENT_PROVIDED" → "Apparel client provided" (Product-label style). */
 export function sentenceCaseSpecLabel(key: string): string {
   const words = key.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
