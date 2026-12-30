@@ -352,7 +352,20 @@ export function resolveWebhookDue(body: WebhookDueFields): ResolvedWebhookDue {
   return { dueDate: null, specs };
 }
 
-/** Mon–Fri only. Start from the anchor's local calendar day, then add N weekdays. */
+/**
+ * Weekdays the shop is closed; they don't count as working days.
+ * Hayk 2026-12-30: closed Dec 31 and Jan 1. Keep in step with
+ * SHOP_CLOSED_DAYS in the website's workflowDueFields.ts.
+ */
+export const SHOP_CLOSED_DAYS: ReadonlySet<string> = new Set([
+  "2026-12-31",
+  "2027-01-01",
+]);
+
+/**
+ * Mon–Fri, skipping SHOP_CLOSED_DAYS. Start from the anchor's local calendar
+ * day, then add N working days.
+ */
 export function addWorkingDays(
   startDateYmd: string,
   workingDays: number
@@ -369,7 +382,9 @@ export function addWorkingDays(
   while (remaining > 0) {
     date.setDate(date.getDate() + 1);
     const day = date.getDay(); // 0 Sun … 6 Sat
-    if (day !== 0 && day !== 6) remaining -= 1;
+    if (day === 0 || day === 6) continue;
+    if (SHOP_CLOSED_DAYS.has(localYmdFromInstant(date))) continue;
+    remaining -= 1;
   }
 
   const yy = date.getFullYear();

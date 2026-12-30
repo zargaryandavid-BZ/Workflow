@@ -27,6 +27,12 @@ describe("addWorkingDays", () => {
   it("Friday + 1 working day → Monday (weekend skipped)", () => {
     assert.equal(addWorkingDays("2026-07-24", 1), "2026-07-27");
   });
+
+  it("skips Dec 31 and Jan 1, when the shop is closed", () => {
+    assert.equal(addWorkingDays("2026-12-30", 1), "2027-01-04");
+    assert.equal(addWorkingDays("2026-12-29", 1), "2026-12-30");
+    assert.equal(addWorkingDays("2026-12-28", 5), "2027-01-06");
+  });
 });
 
 describe("resolveWebhookDue", () => {
