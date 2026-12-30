@@ -33,6 +33,12 @@ describe("addWorkingDays", () => {
     assert.equal(addWorkingDays("2026-12-29", 1), "2026-12-30");
     assert.equal(addWorkingDays("2026-12-28", 5), "2027-01-06");
   });
+
+  it("skips federal holidays", () => {
+    assert.equal(addWorkingDays("2027-01-15", 1), "2027-01-19"); // MLK Day
+    assert.equal(addWorkingDays("2027-05-28", 1), "2027-06-01"); // Memorial Day
+    assert.equal(addWorkingDays("2027-11-24", 1), "2027-11-26"); // Thanksgiving
+  });
 });
 
 describe("resolveWebhookDue", () => {
@@ -246,16 +252,16 @@ describe("anchorDueAtApproval (Hayk 2026-11-24, order 15815)", () => {
     due_anchor_at: "2026-11-19T23:47:20.859Z",
     due_date_status: "set",
   };
-  it("restarts the clock at approval: Mon Nov 23 + 5 wd = Mon Nov 30", () => {
+  it("restarts the clock at approval: Mon Nov 23 + 5 wd = Tue Dec 1 (Thanksgiving)", () => {
     const r = anchorDueAtApproval(crmSpecs, "2026-11-26", "2026-11-23T20:00:00Z");
     assert.ok(r);
-    assert.equal(r.dueDate, "2026-11-30");
+    assert.equal(r.dueDate, "2026-12-01");
     assert.equal(r.specs.due_anchor_source, "approval");
   });
   it("uses the Los Angeles business day, not UTC", () => {
     // 2026-11-24 04:00 UTC = Mon Nov 23 8pm in LA.
     const r = anchorDueAtApproval(crmSpecs, "2026-11-26", "2026-11-24T04:00:00Z");
-    assert.equal(r?.dueDate, "2026-11-30");
+    assert.equal(r?.dueDate, "2026-12-01");
   });
   it("does nothing once approval-anchored, for staff dates, or fixed mode", () => {
     assert.equal(

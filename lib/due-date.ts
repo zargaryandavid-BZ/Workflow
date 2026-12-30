@@ -354,12 +354,48 @@ export function resolveWebhookDue(body: WebhookDueFields): ResolvedWebhookDue {
 
 /**
  * Weekdays the shop is closed; they don't count as working days.
- * Hayk 2026-12-30: closed Dec 31 and Jan 1. Keep in step with
- * SHOP_CLOSED_DAYS in the website's workflowDueFields.ts.
+ * US federal holidays (observed day) plus Dec 31, 2026 (Hayk 2026-12-30).
+ * Same list as the website's packages/api businessDays.ts and the CRM's
+ * lib/utils/business-days.ts. Keep the three in step.
  */
 export const SHOP_CLOSED_DAYS: ReadonlySet<string> = new Set([
-  "2026-12-31",
+  // 2025
+  "2025-01-01",
+  "2025-01-20",
+  "2025-02-17",
+  "2025-05-26",
+  "2025-06-19",
+  "2025-07-04",
+  "2025-09-01",
+  "2025-10-13",
+  "2025-11-11",
+  "2025-11-27",
+  "2025-12-25",
+  // 2026
+  "2026-01-01",
+  "2026-01-19",
+  "2026-02-16",
+  "2026-05-25",
+  "2026-06-19",
+  "2026-07-03",
+  "2026-09-07",
+  "2026-10-12",
+  "2026-11-11",
+  "2026-11-26",
+  "2026-12-25",
+  "2026-12-31", // extra day off
+  // 2027
   "2027-01-01",
+  "2027-01-18",
+  "2027-02-15",
+  "2027-05-31",
+  "2027-06-18",
+  "2027-07-05",
+  "2027-09-06",
+  "2027-10-11",
+  "2027-11-11",
+  "2027-11-25",
+  "2027-12-24",
 ]);
 
 /**
